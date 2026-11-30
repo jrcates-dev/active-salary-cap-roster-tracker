@@ -57,6 +57,8 @@ export interface TeamSummary {
   on_bye: boolean;
   status_source: StatusSource | null;
   dead_money: number | null;
+  /** The part of `dead_money` estimated for recent releases. Older snapshots lack it. */
+  dead_estimated?: number;
   cap_space: number | null;
   ref_active_cap: number | null;
   reference_as_of: string | null;
@@ -247,13 +249,20 @@ export interface Freshness {
   reference_as_of: string | null;
 }
 
-/** One dead money charge on a team's cap this season (hand-entered from OverTheCap). */
+/**
+ * One dead money charge on a team's cap this season: hand-entered from OverTheCap, or
+ * `estimated` by the pipeline for a player released since that table was read.
+ */
 export interface DeadCharge {
   team: string;
   name: string;
   /** OverTheCap's position code (ED, LT, ...), when known. */
   pos: string | null;
   amount: number;
+  /** Worked out by the pipeline until OverTheCap's table is refreshed. */
+  estimated?: boolean;
+  /** For an estimate: the first week he was off the team's books. */
+  released_week?: number;
 }
 
 /**

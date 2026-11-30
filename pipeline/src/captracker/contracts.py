@@ -144,8 +144,13 @@ def derive_first_year(
     season: int,
     nick_to_abbr: dict[str, str],
     have_otc_ids: set[int],
+    *,
+    active_only: bool = True,
 ) -> pl.DataFrame:
     """Cap rows for active contracts signed this season that carry no season_history.
+
+    `active_only=False` also prices deals already marked inactive (a player released
+    mid-season, `departed.departed_rows`).
 
     The nflverse file ships the current draft class (and a few other new deals) with
     an empty season_history, so without this the whole 2026 rookie class would be
@@ -160,7 +165,7 @@ def derive_first_year(
     # season (the practice deal and the standard one). Keep the richest, so he counts once.
     new = (
         contracts.filter(
-            pl.col("is_active")
+            (pl.col("is_active") | pl.lit(not active_only))
             & (pl.col("year_signed") == season)
             & ~pl.col("otc_id").is_in(list(have_otc_ids))
         )
@@ -169,8 +174,9 @@ def derive_first_year(
     )
     if new.is_empty():
         return pl.DataFrame()
-    if "draft_year" not in new.columns:
-        new = new.with_columns(pl.lit(None, dtype=pl.Int32).alias("draft_year"))
+    for c in ("draft_year", "draft_round"):
+        if c not in new.columns:
+            new = new.with_columns(pl.lit(None, dtype=pl.Int32).alias(c))
 
     def team_of(label: str | None) -> str | None:
         if label is None:
@@ -409,8 +415,9 @@ def with_player_key(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def load_contract_years(season: int) -> pl.DataFrame:
-    contracts = sources.read("contracts")
+def load_contract_years(season: int, contracts: pl.DataFrame | None = None) -> pl.DataFrame:
+    if contracts is None:
+        contracts = sources.read("contracts")
     nick = teams.nick_to_abbr(teams.load_teams())
     cy = contract_years(contracts, season, nick)
     derived = derive_first_year(contracts, season, nick, set(cy["otc_id"].to_list()))

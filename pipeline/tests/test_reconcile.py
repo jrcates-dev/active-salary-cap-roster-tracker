@@ -158,3 +158,32 @@ def test_roster_moves_lists_trades_cuts_and_arrivals():
     # JAX only takes on what is left of his salary ($650K), too little to explain a gap.
     assert "JAX" not in moves
     assert moves["NO"] == ["Cut Linebacker (cut)"]
+
+
+def test_roster_moves_sizes_a_cut_player_with_no_cap_row():
+    """OverTheCap drops a released player's seasons, so the fact table has no row for
+    him; his newest deal in the contracts file sizes the move instead."""
+    status = _status(
+        [
+            (11, "PIT", "00-QB", "Veteran Qb", "ACT"),
+            (12, "PIT", "00-QB", "Veteran Qb", "CUT"),
+        ]
+    )
+    fact = pl.DataFrame(
+        {
+            "team": ["PIT"],
+            "gsis_id": ["00-OTHER"],
+            "contract_cap_number": [1_000_000],
+            "contract_apy": [1_000_000],
+            "cap_number": [1_000_000],
+            "counts_against_cap": [True],
+        }
+    )
+    assert reconcile.roster_moves(status, fact, since_week=11, week=12) == {}
+    sizes = reconcile.contract_sizes(
+        pl.DataFrame(
+            {"gsis_id": ["00-QB", "00-QB"], "year_signed": [2025, 2026], "apy": [13.65, 22.5]}
+        )
+    )
+    moves = reconcile.roster_moves(status, fact, since_week=11, week=12, sizes=sizes)
+    assert moves == {"PIT": ["Veteran Qb (cut)"]}

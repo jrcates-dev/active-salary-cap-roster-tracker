@@ -54,6 +54,7 @@ export default async function TeamPage({ params }: { params: Promise<{ abbr: str
     }));
   const unitRows = rollup.filter((r) => r.level === "unit");
   const base = summary.cap_total;
+  const recCheck = s.reconcile?.teams.find((t) => t.team === team.team);
   const asOf = summary.reference_as_of && summary.reference_as_of !== "fixture" ? `as of ${dayLabel(summary.reference_as_of)}` : undefined;
   const trend = s.history.filter((h) => h.team === team.team && h.unit === "all");
   const pastOut = s.history_players.filter((h) => h.team === team.team);
@@ -92,7 +93,18 @@ export default async function TeamPage({ params }: { params: Promise<{ abbr: str
               <p className="num min-w-0 text-[13px] text-ink-3">
                 {summary.players} players
                 {summary.ref_active_cap !== null && (
-                  <> · OTC {money(summary.ref_active_cap)} ({pct((summary.cap_total - summary.ref_active_cap) / summary.ref_active_cap)})</>
+                  <>
+                    {" · "}
+                    {recCheck?.moved ? (
+                      <>
+                        OTC {money(summary.ref_active_cap)} before {recCheck.moves?.length ? recCheck.moves.slice(0, 2).join(", ") : "later roster moves"}
+                      </>
+                    ) : (
+                      <>
+                        OTC {money(summary.ref_active_cap)} ({pct((summary.cap_total - summary.ref_active_cap) / summary.ref_active_cap)})
+                      </>
+                    )}
+                  </>
                 )}
                 {" · "}
                 <StatusWords s={s} source={summary.status_source} onBye={summary.on_bye} />
@@ -124,7 +136,7 @@ export default async function TeamPage({ params }: { params: Promise<{ abbr: str
                 },
                 { k: "year", label: "Out for season", value: <Amount value={summary.cap_inactive_year ?? 0} />, href: rosterHref(team.team, { status: "year" }) },
                 { k: "unknown", label: "Practice squad", value: <Amount value={summary.cap_unknown} />, href: rosterHref(team.team, { status: "unknown" }) },
-                { k: "dead", label: "Dead money", value: summary.dead_money === null ? "–" : money(summary.dead_money), sub: asOf, href: deadHref(team.team) },
+                { k: "dead", label: "Dead money", value: summary.dead_money === null ? "–" : money(summary.dead_money), sub: summary.dead_estimated ? `incl. ${money(summary.dead_estimated)} estimated` : asOf, href: deadHref(team.team) },
               ]}
             />
           </section>

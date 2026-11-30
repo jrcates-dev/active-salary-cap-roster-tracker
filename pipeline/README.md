@@ -79,6 +79,22 @@ rosters (`gameday.py`, the only code that knows ESPN's shape) and writes
 - **When ESPN fails:** the game is left out (or keeps its last list) and the site shows
   Friday's report, as it did before.
 
+## Players who left a team
+
+OverTheCap drops a released or traded player's seasons from this year on, so the free
+contracts file stops pricing him. `departed.py` keeps him on his old team's books for the
+weeks the weekly roster has him there, priced from (best first): `data/departed_<season>.csv`
+(by hand, from his OverTheCap page), the cap memory (`data/cap_memory.json`, the cap row
+every earlier run saw, published with the site and fetched by the next run via
+`--cap-memory`), the inactive deal if it still prices this season, the derivation for a
+one-year or new deal, and for a trade his new team's share spread back over a full season.
+Anyone still unpriced is a health warning naming him.
+
+A player released since the OverTheCap reference was read gets an estimated dead money
+charge until the hand-entered dead money table is refreshed: a vested veteran on the Week 1
+roster keeps his whole cap number; anyone else leaves his bonus proration plus the salary
+paid for his weeks on the books.
+
 ## Out for season
 
 No free feed says an injury ends a season, so `rosters.season_outlook` splits reserve-list
@@ -111,6 +127,7 @@ injury news (a public IR tracker plus team announcements; never OverTheCap or Sp
 | `rollup.py` | team -> unit -> position group totals: active, questionable, out this week, out long-term, out for season |
 | `data/season_outlook_<season>.csv` | hand-kept table of reserve-list players done for the season (or confirmed coming back), with the injury and a news source; see "Out for season" below |
 | `contract_detail.py` | each counted player's contract for the contract sheet: the deal, the season-by-season ledger, contract history, and the figures worked out here (dead money and savings for a release before or after June 1 or a trade, and the signing bonus) |
+| `departed.py` | players who left a team this season: their cap rows for the weeks they were there, the cap memory, and estimated dead money for recent releases |
 | `summary.py` | one row per team: availability totals, estimates, dead money and cap space |
 | `reconcile.py` | the 1% gate against the hand-entered OTC team totals, with per-team allowances for known gaps |
 | `health.py` | stale-source, reconciliation, drift and reference-age checks after each export |

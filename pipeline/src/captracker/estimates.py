@@ -128,4 +128,9 @@ def estimate_missing(
         pl.lit("estimate_minimum").alias("cap_source"),
         pl.lit(False).alias("ir_split"),
     )
+    for c, dtype in contract_years.schema.items():
+        if c not in rows.columns:
+            rows = rows.with_columns(
+                pl.lit(False if dtype == pl.Boolean else None, dtype=dtype).alias(c)
+            )
     return rows.select(contract_years.columns).cast(contract_years.schema)

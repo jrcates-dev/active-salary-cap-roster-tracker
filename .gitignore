@@ -26,3 +26,4 @@ pipeline/previous_totals.json
 pipeline/previous_gameday.json
 pipeline/gameday.json
 pipeline/build.log
+pipeline/previous_cap_memory.json

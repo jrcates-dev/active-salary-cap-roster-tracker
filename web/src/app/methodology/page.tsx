@@ -119,8 +119,8 @@ export default async function MethodologyPage() {
             secondary, running backs against linebackers, quarterback against pass rush and secondary.
           </li>
           <li>
-            Bars compare the depth chart&apos;s starters who are on the field by default (the 11 on offense, the base defense plus the nickel back). A
-            starter who is out counts nothing, and his backup is not moved up. The other views are everyone on the field (active plus questionable)
+            Bars compare the depth chart&apos;s starters who are on the field by default (the 11 on offense, the base defense plus the nickel back). When a
+            starter is out, the next man up takes his place: the group&apos;s best-paid player on the field who is not a starter. The other views are everyone on the field (active plus questionable)
             and full investment. Practice squad money is left out of every matchup bar.
           </li>
           <li>

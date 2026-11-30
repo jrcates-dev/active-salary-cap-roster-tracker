@@ -112,25 +112,44 @@ export function groupMoney(s: Snapshot, team: string, codes: string[]): GroupMon
 
 /**
  * The same money for the depth chart's starters only (the 11 on offense, the base
- * defense plus the nickel back, K, P, LS). A starter who is out keeps his role on the
- * depth chart, so his money shows as out here rather than passing to his backup.
+ * defense plus the nickel back, K, P, LS). A starter who is out shows as out, and his
+ * place on the field goes to the next man up: the group's best-paid player on the field
+ * who is not a starter. So a team whose starting quarterback is out still fields a
+ * quarterback, at his backup's price.
  */
 export function starterMoney(s: Snapshot, team: string, codes: string[]): GroupMoney {
   const m: GroupMoney = { total: 0, active: 0, questionable: 0, out: 0, reserve: 0, year: 0, unknown: 0, field: 0 };
-  for (const p of s.players) {
-    if (p.team !== team || !p.starter || !p.group || !codes.includes(p.group)) continue;
-    const k = playerSlice(p);
-    if (k === "unknown") {
-      m.unknown += p.cap;
-      continue;
+  for (const code of codes) {
+    const group = s.players.filter((p) => p.team === team && p.group === code);
+    let open = 0;
+    for (const p of group) {
+      if (!p.starter) continue;
+      const k = playerSlice(p);
+      if (k === "unknown") {
+        m.unknown += p.cap;
+        continue;
+      }
+      m.total += p.cap;
+      if (k === "active") m.active += p.cap;
+      else if (k === "questionable") m.questionable += p.cap;
+      else {
+        open += 1;
+        if (k === "year") m.year += p.cap;
+        else {
+          m.out += p.cap;
+          if (p.roster_status === "RES" || p.roster_status === "PUP" || p.roster_status === "NFI") m.reserve += p.cap;
+        }
+      }
     }
-    m.total += p.cap;
-    if (k === "active") m.active += p.cap;
-    else if (k === "questionable") m.questionable += p.cap;
-    else if (k === "year") m.year += p.cap;
-    else {
-      m.out += p.cap;
-      if (p.roster_status === "RES" || p.roster_status === "PUP" || p.roster_status === "NFI") m.reserve += p.cap;
+    // Fill each open place with the best-paid player on the field who is not a starter.
+    const bench = group
+      .filter((p) => !p.starter && (p.flag === "active" || p.flag === "questionable"))
+      .sort((a, b) => b.cap - a.cap)
+      .slice(0, open);
+    for (const p of bench) {
+      m.total += p.cap;
+      if (p.flag === "active") m.active += p.cap;
+      else m.questionable += p.cap;
     }
   }
   m.field = m.active + m.questionable;

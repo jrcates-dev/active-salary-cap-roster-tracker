@@ -22,6 +22,7 @@ from . import (
     gameday,
     health,
     reconcile,
+    results,
     rollup,
     rosters,
     snapshot,
@@ -225,9 +226,10 @@ def _reconcile(f: dict) -> reconcile.ReconcileReport | None:
     )
 
 
-def _history(f: dict) -> tuple[list[dict], list[dict]]:
-    """Every week of the season up to the current one: team and unit totals, and the
-    players who were out or questionable in each earlier week.
+def _history(f: dict) -> tuple[list[dict], list[dict], list[dict]]:
+    """Every week of the season up to the current one: team and unit totals, the
+    players who were out or questionable in each earlier week, and each earlier week's
+    money per position group (for those games' matchup edges).
 
     Past weeks are rebuilt from the nflverse files, which keep every week's roster and
     injury report, so nothing has to be stored between runs and each daily run adds
@@ -238,6 +240,7 @@ def _history(f: dict) -> tuple[list[dict], list[dict]]:
 
     rows: list[pl.DataFrame] = []
     out_players: list[dict] = []
+    groups: list[dict] = []
     for week in range(1, f["week"] + 1):
         if week == f["week"]:
             roll = f["rollup"]
@@ -246,9 +249,12 @@ def _history(f: dict) -> tuple[list[dict], list[dict]]:
             roll = w["rollup"]
             roles = depth.roles_for(f["depth_chart"], f["status"], f["games"], f["season"], week)
             out_players.extend(export.week_out_players(w["fact"], f["season"], roles))
+            groups.extend(
+                export.week_group_money(export.player_records(w["fact"], f["season"], roles))
+            )
         rows.append(roll.filter(pl.col("level").is_in(["team", "unit"])))
     if not rows:
-        return [], []
+        return [], [], []
     totals = (
         pl.concat(rows)
         .select(
@@ -266,7 +272,7 @@ def _history(f: dict) -> tuple[list[dict], list[dict]]:
         .sort(["week", "team", "unit"])
         .to_dicts()
     )
-    return totals, out_players
+    return totals, out_players, groups
 
 
 def _team_totals(roll: pl.DataFrame) -> pl.DataFrame:
@@ -317,7 +323,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     f = _build_frames(args.season, args.week, _memory_path(args))
     rep = _reconcile(f)
     report = rep.to_dict() if rep is not None else None
-    history, history_players = ([], []) if args.fixture else _history(f)
+    history, history_players, history_groups = ([], [], []) if args.fixture else _history(f)
     freshness = {
         "schedule_week": f["week"],
         "roster_week": _max_week(f["roster_raw"], f["season"]),
@@ -341,6 +347,8 @@ def cmd_export(args: argparse.Namespace) -> int:
         freshness=freshness,
         history=history,
         history_players=history_players,
+        history_groups=history_groups,
+        results=results.load_results(f["season"]),
         depth_roles=depth.roles_for(
             f["depth_chart"], f["status"], f["games"], f["season"], f["week"]
         ),

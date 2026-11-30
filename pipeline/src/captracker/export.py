@@ -205,6 +205,53 @@ def week_out_players(
     return _records(rows.select(HISTORY_PLAYER_FIELDS))
 
 
+def week_group_money(players: pl.DataFrame) -> list[dict]:
+    """Each team's money per position group in one week, in the three views a matchup
+    compares: the depth chart's starters on the field, everyone on the field (active plus
+    questionable), and everyone but the practice squad.
+
+    A starter who is out gives his place to the next man up, the group's best-paid player
+    on the field who is not a starter, as the site's starters view does
+    (`starterMoney` in web/src/lib/matchup.ts). `players` is `player_records` for that
+    week. The site ranks earlier games' edges from these, so a week-9 game is judged on
+    week-9 rosters and statuses.
+    """
+    keys = ["week", "team", "group"]
+    p = players.filter(pl.col("group").is_not_null()).with_columns(
+        pl.col("flag").is_in(["active", "questionable"]).alias("on_field"),
+        pl.col("starter").fill_null(False).alias("starter"),
+    )
+    starters = p.filter(pl.col("starter") & (pl.col("flag") != "unknown"))
+    open_places = starters.group_by(keys).agg(
+        pl.col("on_field").not_().sum().alias("open"),
+        pl.when(pl.col("on_field")).then(pl.col("cap")).otherwise(0).sum().alias("starters"),
+    )
+    bench = (
+        p.filter(~pl.col("starter") & pl.col("on_field"))
+        .sort("cap", descending=True)
+        .with_columns(pl.int_range(pl.len()).over(keys).alias("depth"))
+        .join(open_places.select(*keys, "open"), on=keys, how="inner")
+        .filter(pl.col("depth") < pl.col("open"))
+        .group_by(keys)
+        .agg(pl.col("cap").sum().alias("next_up"))
+    )
+    money = p.group_by(keys).agg(
+        pl.when(pl.col("on_field")).then(pl.col("cap")).otherwise(0).sum().alias("field"),
+        pl.when(pl.col("flag") != "unknown").then(pl.col("cap")).otherwise(0).sum().alias("total"),
+    )
+    return _records(
+        money.join(open_places.select(*keys, "starters"), on=keys, how="left")
+        .join(bench, on=keys, how="left")
+        .select(
+            *keys,
+            (pl.col("starters").fill_null(0) + pl.col("next_up").fill_null(0)).alias("starters"),
+            "field",
+            "total",
+        )
+        .sort(keys)
+    )
+
+
 def with_estimated_dead(charges: list[dict], estimated: list[dict]) -> list[dict]:
     """OverTheCap's dead money charges plus the pipeline's estimates for players released
     since it was read (`departed.provisional_dead`), largest first within a team."""
@@ -247,6 +294,8 @@ def build_export(
     freshness: dict | None = None,
     history: list[dict] | None = None,
     history_players: list[dict] | None = None,
+    history_groups: list[dict] | None = None,
+    results: list[dict] | None = None,
     depth_roles: pl.DataFrame | None = None,
     dead_charges: list[dict] | None = None,
     outlook: pl.DataFrame | None = None,
@@ -272,6 +321,10 @@ def build_export(
         "freshness": freshness,
         "history": history or [],
         "history_players": history_players or [],
+        # Earlier weeks' money per team and position group, for those games' edges.
+        "history_groups": history_groups or [],
+        # What each offense did in each finished game (`results.team_results`).
+        "results": results or [],
         "dead_charges": dead_charges or [],
         "contracts": contracts or [],
         # Which games' gameday inactive lists are in (`gameday.site_summary`), or None.
@@ -416,7 +469,7 @@ def build_fixture(real: dict, seed: int = 7) -> dict:
     ).with_columns(
         (pl.col("cap_total") + pl.col("dead_money") + pl.col("cap_space")).alias("adjusted_cap")
     )  # fmt: skip
-    history, history_players = _fixture_history(players, real["week"], rng)
+    history, history_players, history_groups = _fixture_history(players, real["week"], rng)
     return {
         **real,
         "generated_at": "fixture",
@@ -427,6 +480,7 @@ def build_fixture(real: dict, seed: int = 7) -> dict:
         "reconcile": None,
         "history": history,
         "history_players": history_players,
+        "history_groups": history_groups,
         "dead_charges": _fixture_dead_charges(real["teams"], 20_000_000, rng),
         "contracts": [_fixture_contract(p, real["season"], rng) for p in players],
     }
@@ -632,7 +686,7 @@ def _fixture_dead_charges(teams: list[dict], total: int, rng: random.Random) -> 
 
 def _fixture_history(
     players: list[dict], week: int, rng: random.Random
-) -> tuple[list[dict], list[dict]]:
+) -> tuple[list[dict], list[dict], list[dict]]:
     """A synthetic season of weekly statuses, so the trend chart and the week rosters
     it links to agree. The current week is each player's flag as it stands. A player on
     a reserve list went on it some weeks back; anyone else misses the odd game or is
@@ -664,6 +718,7 @@ def _fixture_history(
             weekly[w].append({**row, "week": w})
     history: list[dict] = []
     history_players: list[dict] = []
+    history_groups: list[dict] = []
     for w, rows in weekly.items():
         df = pl.DataFrame(rows, infer_schema_length=None)
         money = (
@@ -694,4 +749,5 @@ def _fixture_history(
         if w < week:
             out = df.filter(pl.col("flag").is_in(["inactive", "questionable"]))
             history_players.extend(_records(out.select(HISTORY_PLAYER_FIELDS)))
-    return history, history_players
+            history_groups.extend(week_group_money(df))
+    return history, history_players, history_groups

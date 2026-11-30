@@ -73,7 +73,7 @@ export function WeekGames({
     slate.week > dataWeek
       ? `Early look: money and injury statuses are from week ${dataWeek} and update as the game nears.`
       : slate.week < dataWeek
-        ? `Scores are from week ${slate.week}; money and edges use the current week ${dataWeek} rosters.`
+        ? `Scores and edges are from week ${slate.week}'s starters and statuses.`
         : null;
 
   return (

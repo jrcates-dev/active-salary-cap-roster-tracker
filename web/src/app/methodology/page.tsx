@@ -118,7 +118,15 @@ export default async function MethodologyPage() {
             Each offensive group faces the defense it plays against: offensive line against interior line and edge, receivers and tight ends against the
             secondary, running backs against linebackers, quarterback against pass rush and secondary.
           </li>
-          <li>Bars compare money on the field (active plus questionable) by default, or full investment. Practice squad money is left out of every matchup bar.</li>
+          <li>
+            Bars compare the depth chart&apos;s starters who are on the field by default (the 11 on offense, the base defense plus the nickel back). When a
+            starter is out, the next man up takes his place: the group&apos;s best-paid player on the field who is not a starter. The other views are everyone on the field (active plus questionable)
+            and full investment. Practice squad money is left out of every matchup bar.
+          </li>
+          <li>
+            Each side also shows its money as a multiple of the league average for the same group and view, so 1.4× avg means 40% more than a typical
+            team spends there. The badge on a row is the ratio of the two multiples.
+          </li>
           <li>
             The two biggest edges are the rows with the widest gap in league rank, leaving out the quarterback row. Money measures investment and
             availability, not form.

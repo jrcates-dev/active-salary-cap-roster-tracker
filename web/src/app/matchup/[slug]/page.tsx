@@ -16,7 +16,20 @@ import { contractPreview } from "@/lib/contract";
 import { getSnapshot, inactivesLine, kickoffLabel, matchupHref, weekGames } from "@/lib/data";
 import { ageLabel, money, ordinal } from "@/lib/format";
 import { statusHrefs } from "@/lib/rosterLink";
-import { biggestEdges, edgeSides, gameEdges, groupMoney, leagueRanks, PAIRS } from "@/lib/matchup";
+import {
+  biggestEdges,
+  edgeSides,
+  gameEdges,
+  indexLabel,
+  indexOf,
+  leagueAverage,
+  leagueRanks,
+  MATCHUP_MODES,
+  PAIRS,
+  sideMoney,
+  valueOf,
+  type MatchupMode,
+} from "@/lib/matchup";
 import type { Game, Player, Snapshot } from "@/lib/types";
 
 /**
@@ -68,14 +81,20 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
   const inactives = inactivesLine(s, g);
 
   const ranks = Object.fromEntries(
-    PAIRS.flatMap((p) => [
-      [`off:${p.key}`, { field: leagueRanks(s, p.off, "field"), full: leagueRanks(s, p.off, "full") }],
-      [`def:${p.key}`, { field: leagueRanks(s, p.def, "field"), full: leagueRanks(s, p.def, "full") }],
-    ]),
+    PAIRS.flatMap((p) =>
+      MATCHUP_MODES.flatMap((m) => [
+        [`off:${p.key}:${m}`, leagueRanks(s, p.off, m)],
+        [`def:${p.key}:${m}`, leagueRanks(s, p.def, m)],
+      ]),
+    ),
   );
   const half = (offAbbr: string, defAbbr: string): MatchupHalf => {
     const off = team(offAbbr);
     const def = team(defAbbr);
+    const side = (abbr: string, codes: string[], key: string, m: MatchupMode) => {
+      const money = sideMoney(s, abbr, codes, m);
+      return { money, rank: ranks[`${key}:${m}`][abbr], index: indexOf(valueOf(money, m), leagueAverage(s, codes, m)) };
+    };
     const rows: MatchupRow[] = PAIRS.map((p) => ({
       key: p.key,
       label: p.label,
@@ -83,12 +102,9 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
       defLabel: p.defLabel,
       offGroups: p.off,
       defGroups: p.def,
-      off: groupMoney(s, offAbbr, p.off),
-      def: groupMoney(s, defAbbr, p.def),
-      ranks: {
-        field: { off: ranks[`off:${p.key}`].field[offAbbr], def: ranks[`def:${p.key}`].field[defAbbr] },
-        full: { off: ranks[`off:${p.key}`].full[offAbbr], def: ranks[`def:${p.key}`].full[defAbbr] },
-      },
+      modes: Object.fromEntries(
+        MATCHUP_MODES.map((m) => [m, { off: side(offAbbr, p.off, `off:${p.key}`, m), def: side(defAbbr, p.def, `def:${p.key}`, m) }]),
+      ) as MatchupRow["modes"],
     }));
     return {
       title: `${off.nick} offense vs ${def.nick} defense`,
@@ -153,7 +169,8 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
                       <span className="num rounded-sm bg-surface-3 px-1.5 text-xs font-medium text-ink-2">{ordinal(x.loseRank)}</span>
                     </p>
                     <p className="num mt-1.5 text-[13px] text-ink-2">
-                      {money(x.winMoney.field)} vs {money(x.loseMoney.field)} on the field
+                      Starters on the field {money(x.winMoney.field)} ({indexLabel(x.winIndex)} league avg) vs {money(x.loseMoney.field)} (
+                      {indexLabel(x.loseIndex)})
                     </p>
                   </div>
                 );

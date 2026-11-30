@@ -10,9 +10,14 @@ site down; a failed check fails the workflow run afterwards, which emails the re
   warning  teams that moved more than 1% from the OverTheCap reference since it was
            entered (trades, cuts, new contracts), a team's total moved more than 1%
            since the last published run, or the reference is more than 30 days old
+  error    the OverTheCap pages have not been read for OTC_ERROR_HOURS: cap numbers,
+           dead money and the reference totals are going stale
+  warning  the OverTheCap pages are more than OTC_WARN_HOURS old, or were never read
+           (the hand-entered tables stand in)
   warning  players who left a team this season with no cap number left in any source
-  notice   known, disclosed gaps (data/reference/known_gaps_<season>.csv), and dead money
-           estimated for players released since the reference
+  notice   known, disclosed gaps (data/reference/known_gaps_<season>.csv), dead money
+           estimated for players released since the reference, and OverTheCap pages
+           that failed today while an older copy stood in
 """
 
 from __future__ import annotations
@@ -25,6 +30,10 @@ from pathlib import Path
 
 DRIFT_TOLERANCE = 0.01
 REFERENCE_MAX_AGE_DAYS = 30
+# The OverTheCap pages are read once a day; a day's miss is a warning, four an error.
+OTC_WARN_HOURS = 36
+OTC_ERROR_HOURS = 96
+HAND_TABLES = "pipeline/src/captracker/data/reference/otc_team_totals_*.csv"
 
 
 @dataclass
@@ -75,6 +84,7 @@ def evaluate(
     unpriced: list[dict] | None = None,
     estimated_dead: list[dict] | None = None,
     missed_gameday: date | None = None,
+    otc_status: dict | None = None,
 ) -> list[Issue]:
     today = today or datetime.now(UTC).date()
     issues: list[Issue] = []
@@ -92,7 +102,13 @@ def evaluate(
                 )
             )
 
-    # 2. Reconciliation against the hand-entered OverTheCap totals.
+    # 2. Reconciliation against OverTheCap's totals (read daily, or hand-entered).
+    from_pages = bool(otc_status and otc_status.get("reference_from_pages"))
+    refresh = (
+        "the next daily OverTheCap read re-checks them"
+        if from_pages
+        else f"refresh {HAND_TABLES} to re-check them"
+    )
     if reconcile_report:
         as_of = reconcile_report.get("reference_as_of")
         moved: list[str] = []
@@ -106,8 +122,7 @@ def evaluate(
                         f"{t['team']} counts ${t['nflverse_total']:,} against OverTheCap's "
                         f"${t['otc_active']:,} ({t['diff_pct']:+.1%}, allowed {allowed:.1%}), "
                         f"and no roster move since {as_of} explains it. Check the contracts "
-                        "file, or refresh the reference if a player there signed a new "
-                        "contract since.",
+                        "file and the weekly roster against the team's OverTheCap page.",
                     )
                 )
             elif t.get("moved"):
@@ -131,16 +146,14 @@ def evaluate(
                     f"These teams are more than 1% from OverTheCap's {as_of} figures: "
                     + "; ".join(moved)
                     + ". Trades, cuts and new contracts move a team's total and OverTheCap's "
-                    "figure together, so the old figure cannot check them; refresh "
-                    "pipeline/src/captracker/data/reference/otc_team_totals_*.csv to "
-                    "re-check them.",
+                    f"figure together, so the old figure cannot check them; {refresh}.",
                 )
             )
         try:
             age = (today - date.fromisoformat(as_of)).days if as_of else None
         except ValueError:
             age = None
-        if age is not None and age > REFERENCE_MAX_AGE_DAYS:
+        if age is not None and age > REFERENCE_MAX_AGE_DAYS and not from_pages:
             issues.append(
                 Issue(
                     "warning",
@@ -160,9 +173,11 @@ def evaluate(
             Issue(
                 "warning",
                 f"{len(unpriced)} departed player{plural} with no cap number",
-                "These players left a team after OverTheCap dropped their deal's seasons, and "
-                "the cap memory never saw them, so the weeks they were on the books leave "
-                "them out: " + "; ".join(names[:8]) + ". Add each with his cap number to "
+                "These players left a team after OverTheCap dropped their deal's seasons; the "
+                "cap memory never saw them and no archived copy of the team's OverTheCap page "
+                "lists them, so the weeks they were on the books leave them out: "
+                + "; ".join(names[:8])
+                + ". Add each with his cap number to "
                 "pipeline/src/captracker/data/departed_<season>.csv.",
             )
         )
@@ -174,8 +189,7 @@ def evaluate(
             Issue(
                 "notice",
                 "Dead money estimated for recent releases",
-                "; ".join(names[:8])
-                + ". These stay estimates until the OverTheCap dead money table is refreshed.",
+                "; ".join(names[:8]) + ". These stay estimates until OverTheCap lists the charge.",
             )
         )
 
@@ -212,6 +226,50 @@ def evaluate(
                 "expired or the job may be paused.",
             )
         )
+    # 7. The daily OverTheCap read.
+    if otc_status is not None:
+        hours = otc_status.get("age_hours")
+        if not otc_status.get("enabled", True) and not otc_status.get("read"):
+            issues.append(
+                Issue(
+                    "notice",
+                    "OverTheCap read is off",
+                    "The daily OverTheCap read is switched off (repository variable OTC_READ), "
+                    "so team totals and dead money come from the hand-entered tables "
+                    f"({HAND_TABLES}) and new deals count at estimates.",
+                )
+            )
+        elif not otc_status.get("read") or hours is None:
+            issues.append(
+                Issue(
+                    "warning",
+                    "OverTheCap pages not read",
+                    "No OverTheCap read is available (the `captracker otc` step failed and no "
+                    "published copy exists), so team totals and dead money come from the "
+                    f"hand-entered tables ({HAND_TABLES}) and new deals count at estimates.",
+                )
+            )
+        elif hours > OTC_WARN_HOURS:
+            issues.append(
+                Issue(
+                    "error" if hours > OTC_ERROR_HOURS else "warning",
+                    "OverTheCap pages are stale",
+                    f"The oldest OverTheCap page behind this build was read {hours / 24:.1f} "
+                    "days ago; every daily read since failed and the last good copy stood in. "
+                    "Check the `Read OverTheCap` step's log: the site may be blocking the "
+                    "runner, or a page changed shape.",
+                )
+            )
+        elif otc_status.get("errors"):
+            errs = otc_status["errors"]
+            issues.append(
+                Issue(
+                    "notice",
+                    f"{len(errs)} OverTheCap page{'' if len(errs) == 1 else 's'} kept from an "
+                    "earlier read",
+                    "; ".join(errs[:6]) + ".",
+                )
+            )
     return issues
 
 

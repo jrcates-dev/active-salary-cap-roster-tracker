@@ -172,11 +172,53 @@ jobs:
           url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/cap_memory.json"
           curl -fsSL "$url" -o previous_cap_memory.json || echo "No published cap memory yet."
 
+      # OverTheCap's league cap space page and its 32 team cap pages: every player's cap
+      # number, every dead money charge, every team's totals (pipeline/src/captracker/otc.py).
+      # A daily run reads them; a game-day rebuild reuses the published copy unless it is
+      # more than STALE_HOURS old. A page that fails keeps the published copy. Departed
+      # players nothing prices are looked up on archived copies of their team's page.
+      # Off until OverTheCap gives written consent (its terms bar systematic retrieval):
+      # the read runs only when the repository variable OTC_READ is "on". While it is
+      # off, the hand-entered tables in data/reference/ stand in.
+      - name: Fetch the last published OverTheCap read
+        run: |
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/otc.json"
+          curl -fsSL "$url" -o previous_otc.json || echo "No published OverTheCap read yet."
+
+      - name: Read OverTheCap
+        if: vars.OTC_READ == 'on'
+        continue-on-error: true
+        env:
+          MODE: ${{ inputs.mode || 'daily' }}
+        run: |
+          WEEK_ARG=""
+          if [ -n "$WEEK_INPUT" ]; then WEEK_ARG="--week $WEEK_INPUT"; fi
+          MEM=""
+          if [ -s previous_cap_memory.json ]; then MEM="--cap-memory previous_cap_memory.json"; fi
+          PREV=""
+          if [ -s previous_otc.json ]; then PREV="--previous previous_otc.json"; fi
+          # A game-day rebuild must stay quick: reuse a recent read, and leave the
+          # archive lookups to the daily run.
+          AGE=""
+          if [ "$MODE" = "gameday" ]; then AGE="--max-age-hours $STALE_HOURS --no-archive"; fi
+          captracker $WEEK_ARG $MEM otc $PREV $AGE
+
+      # If the read failed outright, the published copy stands in (the health check
+      # reports its age).
+      - name: Fall back to the published OverTheCap read
+        if: vars.OTC_READ == 'on'
+        run: |
+          out="data/otc_${CAPTRACKER_SEASON}.json"
+          if [ ! -s "$out" ] && [ -s previous_otc.json ]; then
+            cp previous_otc.json "$out"
+            echo "::warning title=OverTheCap read::Using the published copy of the OverTheCap pages."
+          fi
+
       - name: Build snapshot and reconcile
-        # Each team is checked against the hand-entered OverTheCap totals. A team more
-        # than 1% off fails only while that reference is fresh and no roster move since
-        # its date explains the gap; teams that moved since are reported as a warning
-        # (data/reference/README.md). The gate reports without blocking the deploy; a
+        # Each team is checked against OverTheCap's totals (read above, or the
+        # hand-entered table without a read). A team more than 1% off fails only while
+        # that reference is fresh and no roster move since its date explains the gap;
+        # teams that moved since are reported as a warning (data/reference/README.md). The gate reports without blocking the deploy; a
         # failure surfaces in the health check below and fails the run after the site
         # is published.
         run: |
@@ -196,6 +238,8 @@ jobs:
           curl -fsSL "$url" -o previous_totals.json || echo "No published totals yet."
 
       - name: Export the site snapshot
+        env:
+          OTC_READ: ${{ vars.OTC_READ || 'off' }}
         run: |
           WEEK_ARG=""
           if [ -n "$WEEK_INPUT" ]; then WEEK_ARG="--week $WEEK_INPUT"; fi

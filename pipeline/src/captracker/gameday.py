@@ -33,7 +33,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -55,6 +55,9 @@ LIST_DUE = timedelta(minutes=90)
 LIST_CERTAIN = timedelta(minutes=60)
 
 DEFAULT_PATH = WEB_PUBLIC / "data" / "gameday.json"
+# Eastern dates on which a run found a game in its window, newest last. The daily
+# health check reads them to notice game days the outside scheduler skipped.
+SEEN_KEEP = 8
 SOURCE = "ESPN game rosters (unofficial)"
 
 Fetch = Callable[[str], dict]
@@ -231,9 +234,11 @@ def collect(
     teams_by_event: dict[str, dict[str, str]] | None = None
     out_games = []
     missing: list[str] = []  # games in their window that ESPN could not answer for
+    in_window = False
     for game in week_games(games, season, week):
         if game["final"] or now < game["kickoff"] - WINDOW_OPENS:
             continue
+        in_window = True
         if now >= game["kickoff"]:
             kept = prev_games.get(game["game_id"])
             if kept is not None:
@@ -273,7 +278,7 @@ def collect(
                 "teams": entries,
             }
         )
-    return {
+    doc = {
         "season": season,
         "week": week,
         "checked_at": _iso(now),
@@ -281,6 +286,41 @@ def collect(
         "games": out_games,
         "missing": missing,
     }
+    seen = windows_seen(previous, now if in_window else None)
+    if seen is not None:
+        doc["windows_seen"] = seen
+    return doc
+
+
+def windows_seen(previous: dict | None, now: datetime | None) -> list[str] | None:
+    """The game days a run has seen, carried from `previous`, plus today's (Eastern)
+    when `now` is given. None while no document has kept them yet, so a check never
+    reads "no game-day run" off a document that predates the record."""
+    kept = previous.get("windows_seen") if previous else None
+    if kept is None and now is None:
+        return None
+    days = set(kept or [])
+    if now is not None:
+        days.add(now.astimezone(EASTERN).date().isoformat())
+    return sorted(days)[-SEEN_KEEP:]
+
+
+def missed_sunday(doc: dict | None, games: pl.DataFrame, season: int, today: date) -> date | None:
+    """The last Sunday with games, within the past week, on which no run found a game in
+    its window: the outside scheduler (cron-job.org) stopped starting game-day runs.
+    None when every Sunday was seen, or the document keeps no record yet."""
+    if not doc or doc.get("windows_seen") is None:
+        return None
+    reg = games.filter((pl.col("season") == season) & (pl.col("game_type") == "REG"))
+    sundays = sorted(
+        d
+        for d in (date.fromisoformat(str(x)) for x in reg["gameday"].unique().to_list())
+        if d.weekday() == 6 and d < today
+    )
+    if not sundays or (today - sundays[-1]).days > 6:
+        return None
+    last = sundays[-1]
+    return None if last.isoformat() in doc["windows_seen"] else last
 
 
 def lists_signature(doc: dict | None) -> list:

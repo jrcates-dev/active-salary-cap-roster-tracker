@@ -7,16 +7,28 @@ import { Header } from "@/components/site/Header";
 import { ScrollMemory } from "@/components/site/ScrollMemory";
 import { UpdatePill } from "@/components/site/UpdatePill";
 import { getSnapshot } from "@/lib/data";
+import { shareMeta } from "@/lib/share";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 /** The display face: titles and standalone figures, set like a scoreboard. */
 const barlow = Barlow_Condensed({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-barlow", display: "swap" });
 
+/**
+ * Share cards need absolute URLs: the deploy sets SITE_ORIGIN (the GitHub Pages host),
+ * and image paths resolve under the base path the site is served from.
+ */
+const SITE_ORIGIN = process.env.SITE_ORIGIN ?? "http://localhost:3000";
+const BASE_PATH = process.env.PAGES_BASE_PATH ?? "";
+
+const DESCRIPTION =
+  "Where every NFL team's salary cap goes, by unit and position group, and how much of it is on the field this week.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(`${SITE_ORIGIN}${BASE_PATH}/`),
   title: { default: "Cap Tracker", template: "%s · Cap Tracker" },
-  description:
-    "Where every NFL team's salary cap goes, by unit and position group, and how much of it is on the field this week.",
+  ...shareMeta({ title: "Cap Tracker", description: DESCRIPTION, image: "/og.png" }),
+  description: DESCRIPTION,
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

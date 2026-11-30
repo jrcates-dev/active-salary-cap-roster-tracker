@@ -153,11 +153,11 @@ export function InactiveBoard({
           return (
             <li
               key={r.team}
-              className="tc grid grid-cols-[1.25rem_5.25rem_minmax(0,1fr)_5.75rem] items-center gap-x-3 sm:grid-cols-[1.5rem_7.5rem_minmax(0,1fr)_8.5rem]"
+              className="tc grid grid-cols-[1.25rem_3.75rem_minmax(0,1fr)_5.75rem] items-center gap-x-3 sm:grid-cols-[1.5rem_7.5rem_minmax(0,1fr)_8.5rem]"
               style={t.vars}
             >
               <span className="num text-right text-xs text-ink-3">{i + 1}</span>
-              <TeamChip team={t.team} nick={t.nick} logo={t.logo} vars={t.vars} size="sm" />
+              <TeamChip team={t.team} nick={t.nick} logo={t.logo} vars={t.vars} size="sm" abbrOnPhone />
               <AvailabilityBar
                 scale={scale}
                 height={10}

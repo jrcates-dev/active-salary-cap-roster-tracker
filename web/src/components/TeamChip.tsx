@@ -11,6 +11,7 @@ export function TeamChip({
   href = true,
   size = "md",
   tone = "page",
+  abbrOnPhone = false,
   className = "",
 }: {
   team: string;
@@ -21,6 +22,8 @@ export function TeamChip({
   href?: boolean;
   size?: "sm" | "md" | "lg";
   tone?: LogoTone;
+  /** Show the abbreviation below the `sm` breakpoint, where a nickname would be cut. */
+  abbrOnPhone?: boolean;
   className?: string;
 }) {
   const px = size === "sm" ? 18 : size === "md" ? 20 : 24;
@@ -28,7 +31,16 @@ export function TeamChip({
   const inner = (
     <span className={`tc flex min-w-0 max-w-full items-center gap-2 ${className}`} style={vars}>
       <Logo src={logo} size={px} tone={tone} />
-      <span className={`truncate font-medium ${text}`}>{nick ?? team}</span>
+      {abbrOnPhone && nick ? (
+        <>
+          <span className={`font-medium sm:hidden ${text}`} title={nick}>
+            {team}
+          </span>
+          <span className={`hidden truncate font-medium sm:inline ${text}`}>{nick}</span>
+        </>
+      ) : (
+        <span className={`truncate font-medium ${text}`}>{nick ?? team}</span>
+      )}
     </span>
   );
   if (!href) return inner;

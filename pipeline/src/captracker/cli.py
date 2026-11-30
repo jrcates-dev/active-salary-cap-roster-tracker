@@ -375,6 +375,12 @@ def cmd_export(args: argparse.Namespace) -> int:
         previous=previous,
         unpriced=f["unpriced_departures"],
         estimated_dead=estimated,
+        missed_gameday=gameday.missed_sunday(
+            gameday.read(gameday.DEFAULT_PATH),
+            f["games"],
+            f["season"],
+            datetime.now(gameday.EASTERN).date(),
+        ),
     )
     if args.memory_out:
         n = departed.write_memory(

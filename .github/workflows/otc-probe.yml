@@ -10,7 +10,46 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pipeline
     steps:
       - uses: actions/checkout@v6
-      - run: pip install lxml
-      - run: python .github/otc_probe.py
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          activate-environment: true
+          cache-dependency-glob: pipeline/pyproject.toml
+      - run: uv pip install -e .
+      - run: captracker fetch
+      - name: Published cap memory
+        run: |
+          base="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data"
+          curl -fsSL "$base/cap_memory.json" -o previous_cap_memory.json || echo "none"
+          curl -fsSL "$base/otc.json" -o previous_otc.json || echo "no otc yet"
+      - name: Read OverTheCap
+        run: |
+          PREV=""
+          if [ -s previous_otc.json ]; then PREV="--previous previous_otc.json"; fi
+          captracker --cap-memory previous_cap_memory.json otc $PREV
+      - name: Summarize
+        run: |
+          python - <<'PY'
+          import json
+          d = json.load(open("data/otc_2026.json"))
+          print("base cap", d["base_cap"], "league", len(d["league"]), "teams", len(d["teams"]), "errors", d["errors"])
+          for k, t in sorted(d["teams"].items()):
+              lists = {}
+              for p in t["roster"]:
+                  lists[p["list"]] = lists.get(p["list"], 0) + 1
+              miss = sum(1 for p in t["roster"] if p["otc_id"] is None)
+              print(k, "cap_space", t["cap_space"], "liab", t["total_liabilities"], lists, "dead", len(t["dead"]), sum(x["amount"] for x in t["dead"]), "league dead", d["league"][k]["dead_money"], "no id", miss)
+          print("archived", len(d["archived"]), "tried", len(d["archive_tried"]))
+          for a in d["archived"]:
+              print("  ", a)
+          print("not found:", sorted(d["archive_tried"]))
+          PY
+      - name: Build and export
+        run: |
+          captracker --cap-memory previous_cap_memory.json build --allow-drift | tail -45
+          captracker --cap-memory previous_cap_memory.json export --out /tmp/snapshot.json --totals-out /tmp/totals.json --memory-out /tmp/mem.json --otc-out /tmp/otc.json 2>&1 | tail -40

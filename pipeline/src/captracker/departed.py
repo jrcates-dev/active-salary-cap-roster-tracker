@@ -11,10 +11,12 @@ table is refreshed. This module puts both back:
   weekly roster has him there. The figure comes from, best first:
 
   1. `data/departed_<season>.csv`, typed in by hand from OverTheCap's player page;
-  2. the cap memory, the published file (`data/cap_memory.json`) holding the last cap
+  2. his team's OverTheCap page as the Internet Archive saved it while he was there
+     (`otc.archive_backfill`, kept in the published `data/otc.json`);
+  3. the cap memory, the published file (`data/cap_memory.json`) holding the last cap
      row each player had while his deal was active, which every run adds to;
-  3. the inactive deal itself, when it still prices this season;
-  4. for a deal signed this season with no priced seasons (most one-year deals), the
+  4. the inactive deal itself, when it still prices this season;
+  5. for a deal signed this season with no priced seasons (most one-year deals), the
      same derivation as any new deal (`contracts.derive_first_year`).
 
   Anyone none of these can price is listed (`unpriced`) for the health check.
@@ -182,6 +184,7 @@ def departed_rows(
     *,
     memory: pl.DataFrame | None = None,
     hand: pl.DataFrame | None = None,
+    archived: pl.DataFrame | None = None,
 ) -> tuple[pl.DataFrame, list[dict]]:
     """Cap rows for players on a team's books this season with no contract row there.
 
@@ -212,26 +215,28 @@ def departed_rows(
         found.append(_like(template, rows, source))
         missing = missing.join(_key(rows), on=["gsis_id", "team"], how="anti")
 
-    # 1. Typed in by hand.
-    if hand is not None:
+    # 1. Typed in by hand, and 2. read from an archived OverTheCap team page.
+    for table, source in ((hand, "hand"), (archived, "archive")):
+        if table is None or missing.is_empty():
+            continue
         take(
-            hand.select(
+            table.select(
                 pl.lit(season).cast(pl.Int32).alias("season"),
                 "team",
-                "gsis_id",
+                pl.col("gsis_id").cast(pl.String),
                 pl.col("player").alias("player_name"),
                 pl.col("cap_number").cast(pl.Int64),
                 pl.lit("contract").alias("cap_source"),
                 pl.lit(False).alias("ir_split"),
             ),
-            "hand",
+            source,
         )
 
-    # 2. Remembered from an earlier run.
+    # 3. Remembered from an earlier run.
     if memory is not None and not missing.is_empty():
         take(memory.drop("seen", strict=False), "memory")
 
-    # 3 and 4. The inactive deal, priced or derived.
+    # 4 and 5. The inactive deal, priced or derived.
     if not missing.is_empty():
         gone = contracts.filter(
             ~pl.col("is_active")
@@ -252,7 +257,7 @@ def departed_rows(
             if not derived.is_empty():
                 take(derived, "derived")
 
-    # 5. Traded: OverTheCap keeps only the new team's share of this season. Before the
+    # 6. Traded: OverTheCap keeps only the new team's share of this season. Before the
     #    trade he was paid the same weekly salary, so his old team's figure is that share
     #    spread back over a full season. His old bonus proration is not in the file, so
     #    this is a floor.

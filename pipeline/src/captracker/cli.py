@@ -350,6 +350,8 @@ def _otc_status(f: dict) -> dict:
     ref = f["reference"]
     from_pages = ref is not None and "read by the pipeline" in str(ref["source"][0])
     return {
+        # The workflow reads OverTheCap only when the repository variable OTC_READ is "on".
+        "enabled": os.environ.get("OTC_READ", "on") != "off",
         "read": doc is not None,
         "reference_from_pages": from_pages,
         "age_hours": otc.age_hours(doc),

@@ -30,10 +30,10 @@ export default async function MethodologyPage() {
           </li>
           <li>
             Dead money (each team&apos;s total and its charges of $100K and up), cap space, reconciliation targets, and the cap number of anyone the
-            contracts file has not caught up with (a new signing, a restructure): read once a day from <A href="https://overthecap.com">OverTheCap</A>&apos;s
-            public team cap pages and its league cap space page
-            {s.freshness?.reference_as_of && s.freshness.reference_as_of !== "fixture" ? ` (last read ${s.freshness.reference_as_of})` : ""}. Those figures
-            change when OverTheCap posts a move, so a signing or release shows here a day or so after it is on OverTheCap.
+            contracts file has not caught up with (a new signing, a restructure): from <A href="https://overthecap.com">OverTheCap</A>&apos;s public
+            team cap pages and its league cap space page
+            {s.freshness?.reference_as_of && s.freshness.reference_as_of !== "fixture" ? ` (last read ${s.freshness.reference_as_of})` : ""}. A signing or
+            release shows here once those figures are read again after OverTheCap posts it.
           </li>
           <li>Team colors and logos: the nflverse team table.</li>
         </Section>
@@ -250,7 +250,7 @@ export default async function MethodologyPage() {
                 {rec.teams_checked - rec.teams_failing - (rec.teams_moved ?? 0)} of {rec.teams_checked} teams pass
                 {rec.teams_moved ? `, and ${rec.teams_moved} have moved since then` : ""}.
               </B>{" "}
-              OverTheCap&apos;s figures are read once a day, so they describe the rosters on that day. A trade, cut or new contract since then moves a
+              OverTheCap&apos;s figures describe the rosters on the day they were read. A trade, cut or new contract since then moves a
               team&apos;s total here and on OverTheCap alike; those teams are marked as moved, with the moves we can see, until the next read. The daily
               job also flags any team whose total moves more than 1% day over day.
             </li>

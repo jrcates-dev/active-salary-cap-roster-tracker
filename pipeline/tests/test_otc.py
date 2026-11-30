@@ -438,6 +438,8 @@ def test_health_flags_a_stale_or_missing_overthecap_read():
     assert [(i.level, i.title) for i in stale] == [("warning", "OverTheCap pages are stale")]
     assert _health({"read": True, "age_hours": 120, "errors": []})[0].level == "error"
     assert _health({"read": False, "age_hours": None})[0].title == "OverTheCap pages not read"
+    off = _health({"enabled": False, "read": False, "age_hours": None})
+    assert [(i.level, i.title) for i in off] == [("notice", "OverTheCap read is off")]
 
 
 def test_player_page_season_history():

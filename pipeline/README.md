@@ -5,11 +5,14 @@ releases, normalizes them into the data model in `PLAN.md`, rolls cap dollars up
 team, unit and position group, and reconciles each team's total against OverTheCap's
 published team figures before anything is written.
 
-Once a day `captracker otc` reads OverTheCap's public cap pages (the league cap space
+`captracker otc` can read OverTheCap's public cap pages once a day (the league cap space
 page and the 32 team pages, 33 requests a couple of seconds apart) for what the free
 contracts file lacks or has not caught up with: team totals, cap space, every dead money
 charge, and the cap number of every player on a team's books. See "OverTheCap pages"
-below. No Spotrac pages are fetched.
+below. The daily workflow runs it only when the repository variable `OTC_READ` is `on`;
+it is off until OverTheCap gives written consent (its terms bar systematic retrieval),
+and meanwhile the hand-entered tables in `src/captracker/data/reference/` are the
+reference. No Spotrac pages are fetched.
 
 ## Setup
 
@@ -44,11 +47,14 @@ fails the run if a check failed (which emails the repo owner):
 
 - **Stale sources** (error): the roster or injury file is more than a week behind the schedule.
 - **Reconciliation** (error): a team is outside 1% of OverTheCap's total, or outside its own
-  allowance in `data/reference/known_gaps_<season>.csv` (none today: with the daily read every team is inside 1%).
+  allowance in `data/reference/known_gaps_<season>.csv` (none today).
 - **Drift** (warning): a team's total moved more than 1% since the last published run.
-- **OverTheCap read** (warning, then error): the OverTheCap pages behind the build are more
-  than 36 hours old (an error after 4 days), or no read is available and the hand-entered
-  tables stand in. A page that failed today while an older copy stood in is a notice.
+- **OverTheCap read** (warning, then error): with `OTC_READ` on, the OverTheCap pages behind
+  the build are more than 36 hours old (an error after 4 days), or no read is available and
+  the hand-entered tables stand in. A page that failed today while an older copy stood in is
+  a notice, and so is the read being switched off.
+- **Old reference** (warning): while the read is off, the hand-entered OverTheCap table is
+  more than 30 days old. Refresh it at least monthly, and after the trade deadline.
 - **Departed players with no cap number** (warning): see "Players who left a team".
 
 ```bash

@@ -177,15 +177,16 @@ jobs:
       # A daily run reads them; a game-day rebuild reuses the published copy unless it is
       # more than STALE_HOURS old. A page that fails keeps the published copy. Departed
       # players nothing prices are looked up on archived copies of their team's page.
-      # Set the repository variable OTC_READ to "off" to stop reading OverTheCap; the
-      # hand-entered tables in data/reference/ then stand in.
+      # Off until OverTheCap gives written consent (its terms bar systematic retrieval):
+      # the read runs only when the repository variable OTC_READ is "on". While it is
+      # off, the hand-entered tables in data/reference/ stand in.
       - name: Fetch the last published OverTheCap read
         run: |
           url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/otc.json"
           curl -fsSL "$url" -o previous_otc.json || echo "No published OverTheCap read yet."
 
       - name: Read OverTheCap
-        if: vars.OTC_READ != 'off'
+        if: vars.OTC_READ == 'on'
         continue-on-error: true
         env:
           MODE: ${{ inputs.mode || 'daily' }}
@@ -205,7 +206,7 @@ jobs:
       # If the read failed outright, the published copy stands in (the health check
       # reports its age).
       - name: Fall back to the published OverTheCap read
-        if: vars.OTC_READ != 'off'
+        if: vars.OTC_READ == 'on'
         run: |
           out="data/otc_${CAPTRACKER_SEASON}.json"
           if [ ! -s "$out" ] && [ -s previous_otc.json ]; then
@@ -237,6 +238,8 @@ jobs:
           curl -fsSL "$url" -o previous_totals.json || echo "No published totals yet."
 
       - name: Export the site snapshot
+        env:
+          OTC_READ: ${{ vars.OTC_READ || 'off' }}
         run: |
           WEEK_ARG=""
           if [ -n "$WEEK_INPUT" ]; then WEEK_ARG="--week $WEEK_INPUT"; fi

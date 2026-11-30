@@ -229,7 +229,17 @@ def evaluate(
     # 7. The daily OverTheCap read.
     if otc_status is not None:
         hours = otc_status.get("age_hours")
-        if not otc_status.get("read") or hours is None:
+        if not otc_status.get("enabled", True) and not otc_status.get("read"):
+            issues.append(
+                Issue(
+                    "notice",
+                    "OverTheCap read is off",
+                    "The daily OverTheCap read is switched off (repository variable OTC_READ), "
+                    "so team totals and dead money come from the hand-entered tables "
+                    f"({HAND_TABLES}) and new deals count at estimates.",
+                )
+            )
+        elif not otc_status.get("read") or hours is None:
             issues.append(
                 Issue(
                     "warning",

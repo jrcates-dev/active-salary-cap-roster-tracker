@@ -1,14 +1,16 @@
 # Reference data
 
-The reconciliation reference, the dead money table and each team's cap space come from
-OverTheCap's public pages, read by the daily run (`captracker otc`, `otc.py`): the
+The reconciliation reference, the dead money table and each team's cap space can come
+from OverTheCap's public pages, read by the daily run (`captracker otc`, `otc.py`) when
+the repository variable `OTC_READ` is `on`. It is off until OverTheCap gives written
+consent, since its terms bar systematic retrieval. The pages read are the
 league cap space page (overthecap.com/salary-cap-space) and each team's cap page
 (overthecap.com/salary-cap/<team>). The read is published with the site as
 `data/otc.json`, and a page that fails keeps the last good copy.
 
 The two CSVs here are the fallback for a run with no OverTheCap read at all (the
-`otc` step failed and nothing was published, or the repository variable `OTC_READ` is
-`off`). They were typed in by hand and are not refreshed any more.
+`otc` step failed and nothing was published, or `OTC_READ` is not `on`). They are typed
+in by hand; while the read is off, refresh them by hand as before.
 
 `otc_team_totals_<season>.csv` holds the 32 published OverTheCap team figures, with the
 date they were read in `as_of`.

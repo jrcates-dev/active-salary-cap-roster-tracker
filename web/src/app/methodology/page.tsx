@@ -29,9 +29,11 @@ export default async function MethodologyPage() {
             Contract data in nflverse comes from <A href="https://overthecap.com">OverTheCap</A>.
           </li>
           <li>
-            Dead money (each team&apos;s total and its charges of $100K and up), cap space and reconciliation targets: read by hand from OverTheCap&apos;s public team cap pages
-            {s.freshness?.reference_as_of && s.freshness.reference_as_of !== "fixture" ? ` (last read ${s.freshness.reference_as_of})` : ""}, refreshed at least
-            monthly. Nothing here scrapes OverTheCap or Spotrac.
+            Dead money (each team&apos;s total and its charges of $100K and up), cap space, reconciliation targets, and the cap number of anyone the
+            contracts file has not caught up with (a new signing, a restructure): read once a day from <A href="https://overthecap.com">OverTheCap</A>&apos;s
+            public team cap pages and its league cap space page
+            {s.freshness?.reference_as_of && s.freshness.reference_as_of !== "fixture" ? ` (last read ${s.freshness.reference_as_of})` : ""}. Those figures
+            change when OverTheCap posts a move, so a signing or release shows here a day or so after it is on OverTheCap.
           </li>
           <li>Team colors and logos: the nflverse team table.</li>
         </Section>
@@ -171,7 +173,8 @@ export default async function MethodologyPage() {
           <li>
             <B>Players who left.</B> Once a player is released or traded, OverTheCap drops his deal&apos;s seasons from this year on, so the free
             contracts file no longer prices him. He stays on his old team&apos;s books for the weeks he was there, at the cap number each run
-            remembered while his deal was active; failing that, at a figure typed in by hand from his OverTheCap page; a one-year or new deal at the
+            remembered while his deal was active (every day&apos;s run keeps what OverTheCap&apos;s team page showed for him); failing that, at the figure on
+            his team&apos;s OverTheCap page as the <A href="https://web.archive.org">Internet Archive</A> saved it while he was there, or one typed in by hand; a one-year or new deal at the
             same derivation as any new deal; and a traded player at his new team&apos;s share of his salary spread back over a full season (a floor: his
             old bonus proration is not in the file).
           </li>
@@ -247,9 +250,9 @@ export default async function MethodologyPage() {
                 {rec.teams_checked - rec.teams_failing - (rec.teams_moved ?? 0)} of {rec.teams_checked} teams pass
                 {rec.teams_moved ? `, and ${rec.teams_moved} have moved since then` : ""}.
               </B>{" "}
-              OverTheCap&apos;s figures are read by hand, so they describe the rosters on that day. A trade, cut or new contract since then moves a
-              team&apos;s total here and on OverTheCap alike; those teams are marked as moved, with the moves we can see, until the figures are read
-              again. The daily job also flags any team whose total moves more than 1% day over day.
+              OverTheCap&apos;s figures are read once a day, so they describe the rosters on that day. A trade, cut or new contract since then moves a
+              team&apos;s total here and on OverTheCap alike; those teams are marked as moved, with the moves we can see, until the next read. The daily
+              job also flags any team whose total moves more than 1% day over day.
             </li>
             {rec.teams
               .filter((t) => t.moved && t.moves?.length)

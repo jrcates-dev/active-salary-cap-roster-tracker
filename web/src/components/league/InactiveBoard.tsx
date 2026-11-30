@@ -59,7 +59,7 @@ export interface BoardTeam {
   name: string;
   logo: string | null;
   vars: CSSProperties;
-  /** Dead money for the year, 0 when the hand-entered team totals lack it. */
+  /** Dead money for the year, 0 when OverTheCap's team totals lack it. */
   dead: number;
 }
 

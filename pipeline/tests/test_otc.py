@@ -438,3 +438,19 @@ def test_health_flags_a_stale_or_missing_overthecap_read():
     assert [(i.level, i.title) for i in stale] == [("warning", "OverTheCap pages are stale")]
     assert _health({"read": True, "age_hours": 120, "errors": []})[0].level == "error"
     assert _health({"read": False, "age_hours": None})[0].title == "OverTheCap pages not read"
+
+
+def test_player_page_season_history():
+    page = (
+        "<html><body><div id='contract-history'><h4>Season History</h4>"
+        "<table class='contract salary-cap-history player-new'>"
+        "<tr><th>Year</th><th>Team</th><th>Base Salary</th><th>CapNumber</th><th>Cap %</th></tr>"
+        "<tr><td>2025</td><td>Saints</td><td>$1,500,000</td><td>$3,800,000</td><td>1.3%</td></tr>"
+        "<tr><td>2026</td><td>Saints</td><td>$9,000,000</td><td>$11,300,000</td><td>3.7%</td></tr>"
+        "<tr><td>Total</td><td>$1</td><td>$2</td><td>$3</td><td></td></tr>"
+        "</table></div></body></html>"
+    )
+    assert otc.parse_player_seasons(page) == [
+        {"year": 2025, "team": "Saints", "cap_number": 3_800_000},
+        {"year": 2026, "team": "Saints", "cap_number": 11_300_000},
+    ]

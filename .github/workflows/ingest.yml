@@ -196,8 +196,10 @@ jobs:
           if [ -s previous_cap_memory.json ]; then MEM="--cap-memory previous_cap_memory.json"; fi
           PREV=""
           if [ -s previous_otc.json ]; then PREV="--previous previous_otc.json"; fi
+          # A game-day rebuild must stay quick: reuse a recent read, and leave the
+          # archive lookups to the daily run.
           AGE=""
-          if [ "$MODE" = "gameday" ]; then AGE="--max-age-hours $STALE_HOURS"; fi
+          if [ "$MODE" = "gameday" ]; then AGE="--max-age-hours $STALE_HOURS --no-archive"; fi
           captracker $WEEK_ARG $MEM otc $PREV $AGE
 
       # If the read failed outright, the published copy stands in (the health check

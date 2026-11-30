@@ -5,9 +5,11 @@ releases, normalizes them into the data model in `PLAN.md`, rolls cap dollars up
 team, unit and position group, and reconciles each team's total against OverTheCap's
 published team figures before anything is written.
 
-No OverTheCap or Spotrac pages are fetched by this code. The reference totals used for
-the reconciliation check are hand-entered in
-`src/captracker/data/reference/otc_team_totals_<season>.csv`.
+Once a day `captracker otc` reads OverTheCap's public cap pages (the league cap space
+page and the 32 team pages, 33 requests a couple of seconds apart) for what the free
+contracts file lacks or has not caught up with: team totals, cap space, every dead money
+charge, and the cap number of every player on a team's books. See "OverTheCap pages"
+below. No Spotrac pages are fetched.
 
 ## Setup
 
@@ -42,10 +44,12 @@ fails the run if a check failed (which emails the repo owner):
 
 - **Stale sources** (error): the roster or injury file is more than a week behind the schedule.
 - **Reconciliation** (error): a team is outside 1% of OverTheCap's total, or outside its own
-  allowance in `data/reference/known_gaps_<season>.csv` (Baltimore and Indianapolis today).
+  allowance in `data/reference/known_gaps_<season>.csv` (none today: with the daily read every team is inside 1%).
 - **Drift** (warning): a team's total moved more than 1% since the last published run.
-- **Old reference** (warning): the hand-entered OverTheCap table is more than 30 days old.
-  Refresh it at least monthly, and after the trade deadline and final cuts.
+- **OverTheCap read** (warning, then error): the OverTheCap pages behind the build are more
+  than 36 hours old (an error after 4 days), or no read is available and the hand-entered
+  tables stand in. A page that failed today while an older copy stood in is a notice.
+- **Departed players with no cap number** (warning): see "Players who left a team".
 
 ```bash
 ```
@@ -84,16 +88,47 @@ rosters (`gameday.py`, the only code that knows ESPN's shape) and writes
 OverTheCap drops a released or traded player's seasons from this year on, so the free
 contracts file stops pricing him. `departed.py` keeps him on his old team's books for the
 weeks the weekly roster has him there, priced from (best first): `data/departed_<season>.csv`
-(by hand, from his OverTheCap page), the cap memory (`data/cap_memory.json`, the cap row
+(by hand, from his OverTheCap page), his team's OverTheCap page as the Internet Archive
+saved it while he was there (`otc.archive_backfill`), the cap memory (`data/cap_memory.json`, the cap row
 every earlier run saw, published with the site and fetched by the next run via
 `--cap-memory`), the inactive deal if it still prices this season, the derivation for a
 one-year or new deal, and for a trade his new team's share spread back over a full season.
 Anyone still unpriced is a health warning naming him.
 
-A player released since the OverTheCap reference was read gets an estimated dead money
-charge until the hand-entered dead money table is refreshed: a vested veteran on the Week 1
+Because every daily run overlays OverTheCap's team pages on the contracts file, the cap
+memory holds the number each player had on the day before he left, so new departures are
+priced without a lookup. The archive covers what the memory never saw (the backlog from
+before the daily read, or a player signed and released between two runs): for each such
+player the `otc` step reads the newest archived copies of his team's page from before his
+release, up to 60 requests or 10 minutes a run, and keeps what it finds in `data/otc.json`.
+A player no copy lists is tried again a week later.
+
+A player released since OverTheCap's page was last read gets an estimated dead money
+charge until OverTheCap lists it (normally the next day): a vested veteran on the Week 1
 roster keeps his whole cap number; anyone else leaves his bonus proration plus the salary
 paid for his weeks on the books.
+
+## OverTheCap pages
+
+`captracker otc` (`otc.py`) writes `data/otc_<season>.json`; `build` and `export` read it
+(or `--otc PATH`), and `export` publishes it as `web/public/data/otc.json` so the next run
+can fall back to it (`--previous`). What the pipeline takes from it:
+
+- **Reference and dead money.** The league cap space table (cap space, active cap spending,
+  dead money, player count) is the reconciliation reference, dated the day it was read; each
+  team page's Dead Money table is the list of charges. The hand-entered CSVs in
+  `data/reference/` stand in only when there is no read.
+- **Cap numbers.** Everyone in a team page's season tables (active roster, practice squad,
+  injured reserve, PUP and the other reserve lists) is matched to his gsis id through the
+  contracts file's OverTheCap id, or by name on the team's weekly roster. A player whose row
+  from the contracts file shows a different cap number (a restructure or new deal the file
+  has not caught up with) takes the page's figures; a derived row (a new deal with no
+  seasons in the file) is replaced; a player with no row for that team gets one.
+- **Departed players.** See "Players who left a team".
+
+A game-day rebuild passes `--max-age-hours 20` and reuses the published copy, so the pages
+are read once a day. A page that fails to load or parse keeps its last good copy, named in
+`errors`; the health check reports the age of the oldest page.
 
 ## Out for season
 
@@ -129,7 +164,8 @@ injury news (a public IR tracker plus team announcements; never OverTheCap or Sp
 | `contract_detail.py` | each counted player's contract for the contract sheet: the deal, the season-by-season ledger, contract history, and the figures worked out here (dead money and savings for a release before or after June 1 or a trade, and the signing bonus) |
 | `departed.py` | players who left a team this season: their cap rows for the weeks they were there, the cap memory, and estimated dead money for recent releases |
 | `summary.py` | one row per team: availability totals, estimates, dead money and cap space |
-| `reconcile.py` | the 1% gate against the hand-entered OTC team totals, with per-team allowances for known gaps |
+| `otc.py` | OverTheCap's league cap space page and 32 team cap pages, read daily: the reconciliation reference, dead money charges, the team-page cap numbers laid over the contracts file, and archived team pages for departed players |
+| `reconcile.py` | the 1% gate against OverTheCap's team totals, with per-team allowances for known gaps |
 | `health.py` | stale-source, reconciliation, drift and reference-age checks after each export |
 | `results.py` | what each offense did in each finished game (sacks, QB hits, yards per carry and per target, EPA per dropback) from nflverse's weekly team stats, for the matchup results and scorecard |
 | `export.py` | the compact JSON the site reads (current week, week-by-week team history, who was out or questionable in each earlier week, and each earlier week's money per position group for those games' edges), and the synthetic fixture |

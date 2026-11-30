@@ -250,8 +250,8 @@ export interface Freshness {
 }
 
 /**
- * One dead money charge on a team's cap this season: hand-entered from OverTheCap, or
- * `estimated` by the pipeline for a player released since that table was read.
+ * One dead money charge on a team's cap this season: from OverTheCap's team page (read
+ * daily), or `estimated` by the pipeline for a player released since that page was read.
  */
 export interface DeadCharge {
   team: string;

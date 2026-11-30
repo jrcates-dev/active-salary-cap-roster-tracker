@@ -21,7 +21,8 @@ The web app never calls an outside API at request time. Every day at 07:30 UTC t
 pipeline pulls the nflverse files, explodes contracts into per-season cap rows, tags each
 dollar with the current week's roster and injury status, rolls everything up by team,
 unit and position group, rebuilds earlier weeks for the trend views, and checks each
-team's total against OverTheCap's published figure. The site is built from that one
+team's total against OverTheCap's published figure, read from its site that morning
+along with every team's dead money and the newest cap numbers. The site is built from that one
 snapshot and published to GitHub Pages; health checks run after it goes live.
 
 On game days the site also picks up each team's inactive list, which teams post 90
@@ -72,4 +73,8 @@ history views. See the roadmap in `PLAN.md`.
 
 Contract, roster, injury and schedule data come from [nflverse](https://github.com/nflverse/nflverse-data)
 (CC BY 4.0). Contract figures in that dataset are sourced from
-[OverTheCap](https://overthecap.com). This project does not scrape OverTheCap or Spotrac.
+[OverTheCap](https://overthecap.com). Once a day the pipeline also reads OverTheCap's
+public cap pages (the league cap space page and the 32 team pages) for team totals, dead
+money and the newest cap numbers, and for departed players it reads archived copies of
+those pages from the [Internet Archive](https://web.archive.org). Setting the repository
+variable `OTC_READ` to `off` stops the OverTheCap read. No Spotrac pages are fetched.

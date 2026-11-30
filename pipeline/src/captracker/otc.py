@@ -274,6 +274,27 @@ def parse_team_page(content: bytes | str, season: int) -> dict:
     }
 
 
+def parse_player_seasons(content: bytes | str) -> list[dict]:
+    """The Season History table on a player page: year, team (nickname), cap_number."""
+    doc = _parse(content)
+    tables = doc.xpath("//table[contains(@class,'salary-cap-history')]")
+    if not tables:
+        raise ParseError("no season history table")
+    cols = _columns(tables[0])
+    i_year, i_team, i_cap = _find(cols, "year"), _find(cols, "team"), _find(cols, "cap", "number")
+    if None in (i_year, i_team, i_cap):
+        raise ParseError(f"season history columns not found in {cols}")
+    out = []
+    for r in tables[0].xpath(".//tr"):
+        cells = [_text(c) for c in r.xpath("./td|./th")]
+        if len(cells) <= max(i_year, i_team, i_cap) or not cells[i_year].isdigit():
+            continue
+        cap = money(cells[i_cap])
+        if cap is not None:
+            out.append({"year": int(cells[i_year]), "team": cells[i_team], "cap_number": cap})
+    return out
+
+
 def parse_cap_space(content: bytes | str, season: int) -> tuple[int | None, dict[str, dict]]:
     """The league cap space table: (base cap, {nickname: team figures})."""
     doc = _parse(content)
@@ -646,7 +667,7 @@ def overlay(
 
 ARCHIVE_RETRY_DAYS = 7
 # The Internet Archive answers in seconds to minutes; one run spends at most this much.
-ARCHIVE_MAX_PAGES = 60
+ARCHIVE_MAX_PAGES = 120
 ARCHIVE_MAX_SECONDS = 600
 ARCHIVE_TIMEOUT = 45
 # Archived pages tried per team, newest first.
@@ -721,9 +742,20 @@ def archive_backfill(
 
     weeks = _week_dates(games, season)
     names = dict(zip(teams["team"], teams["name"], strict=True))
+    nicks = dict(zip(teams["team"], teams["nick"], strict=True))
     otc_ids = {
         r["gsis_id"]: r["otc_id"]
         for r in _otc_index(contracts).drop_nulls("gsis_id").iter_rows(named=True)
+    }
+    player_pages = {
+        r["gsis_id"]: r["player_page"]
+        for r in contracts.filter(
+            pl.col("gsis_id").is_not_null() & pl.col("player_page").is_not_null()
+        )
+        .sort("year_signed", descending=True, nulls_last=True)
+        .unique("gsis_id", keep="first")
+        .select("gsis_id", "player_page")
+        .iter_rows(named=True)
     }
     season_open = f"{season}-03-01"
     found: list[dict] = []
@@ -785,6 +817,39 @@ def archive_backfill(
                 )
                 if hit is not None:
                     break
+            source = f"web.archive.org/web/{ts}/https://{url}"
+            # No copy of the team page lists him: his own player page, which carries
+            # this season's row until his release.
+            if hit is None and complete and p["gsis_id"] in player_pages:
+                page_url = re.sub(r"^https?://", "", player_pages[p["gsis_id"]]).rstrip("/") + "/"
+                try:
+                    pages += 1
+                    shots = archive_snapshots(get, page_url, season_open, before(p))
+                except (RuntimeError, ValueError) as exc:
+                    log.info("archive lookup for %s failed: %s", page_url, exc)
+                    shots = []
+                    complete = False
+                for shot in list(reversed(shots))[:2]:
+                    if spent():
+                        complete = False
+                        break
+                    time.sleep(pause)
+                    pages += 1
+                    try:
+                        seasons = parse_player_seasons(
+                            get(f"{ARCHIVE}/web/{shot}id_/https://{page_url}")
+                        )
+                    except (RuntimeError, ParseError) as exc:
+                        log.info("archived %s page %s unreadable: %s", page_url, shot, exc)
+                        continue
+                    row = next(
+                        (r for r in seasons if r["year"] == season and r["team"] == nicks[team]),
+                        None,
+                    )
+                    if row is not None:
+                        hit = row
+                        source = f"web.archive.org/web/{shot}/https://{page_url}"
+                        break
             if hit is None:
                 if complete:
                     tried[f"{team}|{p['gsis_id']}"] = today.isoformat()
@@ -794,7 +859,7 @@ def archive_backfill(
                 "gsis_id": p["gsis_id"],
                 "player": p["name"],
                 "cap_number": int(hit["cap_number"]),
-                "source": f"web.archive.org/web/{ts}/https://{url}",
+                "source": source,
                 "checked": today.isoformat(),
             }
             found.append(row)

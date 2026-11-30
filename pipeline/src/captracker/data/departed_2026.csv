@@ -1,0 +1,6 @@
+team,gsis_id,player,cap_number,source,checked
+# Players who left a team mid-season whose deal no longer prices this season in the free
+# contracts file and who are not in the cap memory (the health check names them). One
+# row per player with his cap number for the season on that team, from his OverTheCap
+# player page, typed in by hand. The pipeline keeps him on the team's books for the weeks
+# the weekly roster has him there.

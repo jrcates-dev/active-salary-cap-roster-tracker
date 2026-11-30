@@ -139,8 +139,14 @@ export default async function MethodologyPage() {
 
         <Section title="Week by week">
           <li>
-            Past weeks are rebuilt daily from the nflverse roster and injury files, which keep each week. They use today&apos;s contracts, so a player
-            traded since then is missing from his old team&apos;s earlier weeks.
+            Past weeks are rebuilt daily from the nflverse roster and injury files, which keep each week, with today&apos;s contracts.
+          </li>
+          <li>
+            <B>Players who left.</B> Once a player is released or traded, OverTheCap drops his deal&apos;s seasons from this year on, so the free
+            contracts file no longer prices him. He stays on his old team&apos;s books for the weeks he was there, at the cap number each run
+            remembered while his deal was active; failing that, at a figure typed in by hand from his OverTheCap page; a one-year or new deal at the
+            same derivation as any new deal; and a traded player at his new team&apos;s share of his salary spread back over a full season (a floor: his
+            old bonus proration is not in the file).
           </li>
         </Section>
 
@@ -197,6 +203,12 @@ export default async function MethodologyPage() {
             they joined.
           </li>
           <li>Estimated players carry an &ldquo;est&rdquo; tag in the roster table.</li>
+          <li>
+            <B>Dead money for recent releases</B>: a player released since the OverTheCap dead money table was last read gets an estimated charge
+            until it is refreshed. A vested veteran (four or more seasons) who was on the Week 1 roster has the season&apos;s salary guaranteed, so
+            his whole cap number stays; anyone else leaves his bonus proration plus the salary paid for the weeks he was on the books. These carry
+            &ldquo;estimated&rdquo; in the team&apos;s dead money list.
+          </li>
         </Section>
 
         {rec && (

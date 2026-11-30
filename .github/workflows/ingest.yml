@@ -162,6 +162,14 @@ jobs:
           name: gameday-${{ github.run_id }}
           path: web/public/data
 
+      # The cap rows every earlier run saw. OverTheCap drops a released or traded
+      # player's seasons from the contracts file; the memory keeps his cap number for the
+      # weeks he was on the team (pipeline/src/captracker/departed.py).
+      - name: Fetch the last published cap memory
+        run: |
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/cap_memory.json"
+          curl -fsSL "$url" -o previous_cap_memory.json || echo "No published cap memory yet."
+
       - name: Build snapshot and reconcile
         # Each team is checked against the hand-entered OverTheCap totals. A team more
         # than 1% off fails only while that reference is fresh and no roster move since
@@ -174,7 +182,9 @@ jobs:
           if [ -n "$WEEK_INPUT" ]; then WEEK_ARG="--week $WEEK_INPUT"; fi
           DRIFT=""
           if [ "${{ inputs.allow_drift || 'true' }}" = "true" ]; then DRIFT="--allow-drift"; fi
-          captracker $WEEK_ARG build $DRIFT | tee build.log
+          MEM=""
+          if [ -s previous_cap_memory.json ]; then MEM="--cap-memory previous_cap_memory.json"; fi
+          captracker $WEEK_ARG $MEM build $DRIFT | tee build.log
 
       # The last published build carries its team totals; compare against them to
       # catch a team that jumps more than 1% overnight.
@@ -189,7 +199,9 @@ jobs:
           if [ -n "$WEEK_INPUT" ]; then WEEK_ARG="--week $WEEK_INPUT"; fi
           PREV=""
           if [ -s previous_totals.json ]; then PREV="--previous-totals previous_totals.json"; fi
-          captracker $WEEK_ARG export $PREV
+          MEM=""
+          if [ -s previous_cap_memory.json ]; then MEM="--cap-memory previous_cap_memory.json"; fi
+          captracker $WEEK_ARG $MEM export $PREV
 
       # Annotations and a summary on the run; the verdict fails the run after deploy.
       - name: Health check
@@ -253,8 +265,10 @@ jobs:
           git pull --rebase origin "$branch"
           git push origin "HEAD:$branch"
 
+      # Only the daily run reports a failed check: a game-day rebuild every 10 minutes
+      # would send the same email a dozen times on a Sunday.
       - name: Fail the run if a health check failed
-        if: steps.visibility.outputs.public != 'true' && steps.health.outputs.status == 'fail'
+        if: steps.visibility.outputs.public != 'true' && steps.health.outputs.status == 'fail' && (inputs.mode || 'daily') != 'gameday'
         run: |
           echo "A data health check failed; see the annotations above." >&2
           exit 1
@@ -269,9 +283,10 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-      # The site is already live; failing here emails the repo owner.
+      # The site is already live; failing here emails the repo owner. Only the daily
+      # run does: a game-day rebuild would repeat the same email every 10 minutes.
       - name: Fail the run if a health check failed
-        if: needs.ingest.outputs.health == 'fail'
+        if: needs.ingest.outputs.health == 'fail' && (inputs.mode || 'daily') != 'gameday'
         run: |
           echo "A data health check failed; see the ingest job's annotations." >&2
           exit 1

@@ -205,6 +205,35 @@ def week_out_players(
     return _records(rows.select(HISTORY_PLAYER_FIELDS))
 
 
+def with_estimated_dead(charges: list[dict], estimated: list[dict]) -> list[dict]:
+    """OverTheCap's dead money charges plus the pipeline's estimates for players released
+    since it was read (`departed.provisional_dead`), largest first within a team."""
+    out = [{**c, "estimated": False} for c in charges] + list(estimated)
+    return sorted(out, key=lambda c: (c["team"], -c["amount"]))
+
+
+def add_estimated_dead(team_summary: pl.DataFrame, estimated: list[dict]) -> pl.DataFrame:
+    """Each team's dead money plus its estimated charges, and the estimate on its own
+    (`dead_estimated`) so the site can say how much of the total is estimated."""
+    by_team: dict[str, int] = {}
+    for c in estimated:
+        by_team[c["team"]] = by_team.get(c["team"], 0) + int(c["amount"])
+    extra = pl.DataFrame(
+        {"team": list(by_team), "dead_estimated": list(by_team.values())},
+        schema={"team": pl.String, "dead_estimated": pl.Int64},
+    )
+    out = team_summary.join(extra, on="team", how="left").with_columns(
+        pl.col("dead_estimated").fill_null(0)
+    )
+    if "dead_money" in out.columns:
+        out = out.with_columns(
+            pl.when(pl.col("dead_money").is_not_null())
+            .then(pl.col("dead_money") + pl.col("dead_estimated"))
+            .alias("dead_money")
+        )
+    return out
+
+
 def build_export(
     *,
     season: int,

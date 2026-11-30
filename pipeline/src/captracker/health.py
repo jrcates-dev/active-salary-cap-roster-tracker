@@ -8,7 +8,9 @@ site down; a failed check fails the workflow run afterwards, which emails the re
   warning  teams that moved more than 1% from the OverTheCap reference since it was
            entered (trades, cuts, new contracts), a team's total moved more than 1%
            since the last published run, or the reference is more than 30 days old
-  notice   known, disclosed gaps (data/reference/known_gaps_<season>.csv)
+  warning  players who left a team this season with no cap number left in any source
+  notice   known, disclosed gaps (data/reference/known_gaps_<season>.csv), and dead money
+           estimated for players released since the reference
 """
 
 from __future__ import annotations
@@ -68,6 +70,8 @@ def evaluate(
     totals: dict[str, int],
     previous: dict | None,
     today: date | None = None,
+    unpriced: list[dict] | None = None,
+    estimated_dead: list[dict] | None = None,
 ) -> list[Issue]:
     today = today or datetime.now(UTC).date()
     issues: list[Issue] = []
@@ -143,7 +147,36 @@ def evaluate(
                 )
             )
 
-    # 3. Day-over-day drift against the last published run.
+    # 3. Players who left a team this season whose cap number no free source still has.
+    if unpriced:
+        names = [
+            f"{u['name']} ({u['team']}, last on the books week {u['last_week']})" for u in unpriced
+        ]
+        plural = "" if len(unpriced) == 1 else "s"
+        issues.append(
+            Issue(
+                "warning",
+                f"{len(unpriced)} departed player{plural} with no cap number",
+                "These players left a team after OverTheCap dropped their deal's seasons, and "
+                "the cap memory never saw them, so the weeks they were on the books leave "
+                "them out: " + "; ".join(names[:8]) + ". Add each with his cap number to "
+                "pipeline/src/captracker/data/departed_<season>.csv.",
+            )
+        )
+
+    # 4. Dead money estimated for players released since the reference was read.
+    if estimated_dead:
+        names = [f"{c['name']} ({c['team']}, ${c['amount'] / 1e6:.1f}M)" for c in estimated_dead]
+        issues.append(
+            Issue(
+                "notice",
+                "Dead money estimated for recent releases",
+                "; ".join(names[:8])
+                + ". These stay estimates until the OverTheCap dead money table is refreshed.",
+            )
+        )
+
+    # 5. Day-over-day drift against the last published run.
     if previous:
         moved = []
         for team, now in sorted(totals.items()):

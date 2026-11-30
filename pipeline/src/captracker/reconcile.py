@@ -173,12 +173,25 @@ def _books(status: pl.DataFrame, week: int) -> pl.DataFrame:
     )
 
 
+def contract_sizes(contracts: pl.DataFrame) -> pl.DataFrame:
+    """Each player's newest deal by average per year, active or not: the size of a move
+    when his cap row is gone (OverTheCap drops a released player's seasons)."""
+    return (
+        contracts.filter(pl.col("gsis_id").is_not_null())
+        .sort("year_signed", descending=True, nulls_last=True)
+        .unique("gsis_id", keep="first")
+        .select("gsis_id", (pl.col("apy") * 1_000_000).round(0).cast(pl.Int64).alias("deal_size"))
+    )
+
+
 def roster_moves(
     status: pl.DataFrame,
     fact: pl.DataFrame,
     since_week: int,
     week: int,
     min_amount: int = MATERIAL_MOVE,
+    *,
+    sizes: pl.DataFrame | None = None,
 ) -> dict[str, list[str]]:
     """Per team, the players worth `min_amount` or more who came onto or left its cap
     after `since_week`'s roster, largest first: "Jessie Bates (to JAX)", "Mike Evans
@@ -187,7 +200,8 @@ def roster_moves(
     `status` is the weekly roster status table, `fact` the current week's cap rows. A
     departure is sized by his contract (cap number or average per year, whichever is
     larger, since a traded player's cap row now only holds his new team's share), an
-    arrival by what he counts for his new team.
+    arrival by what he counts for his new team. `sizes` (`contract_sizes`) sizes a
+    departure that has no cap row at all.
     """
     counting = list(CAP_COUNTING_STATUS)
     then_all = _books(status, since_week)
@@ -200,6 +214,12 @@ def roster_moves(
             "size"
         )
     )
+    if sizes is not None:
+        size = (
+            size.join(sizes, on="gsis_id", how="full", coalesce=True)
+            .with_columns(pl.max_horizontal("size", "deal_size").alias("size"))
+            .select("gsis_id", "size")
+        )
     counted = fact.filter(pl.col("counts_against_cap")).select(
         "team", "gsis_id", pl.col("cap_number").alias("size")
     )

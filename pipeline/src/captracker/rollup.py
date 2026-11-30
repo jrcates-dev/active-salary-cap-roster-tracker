@@ -158,6 +158,7 @@ def player_week_cap(
         "contract_years": pl.lit(None, dtype=pl.Int32),
         "contract_apy": pl.lit(None, dtype=pl.Int64),
         "ir_split": pl.lit(False),
+        "departed": pl.lit(False),
     }
     grouped_contracts = grouped_contracts.with_columns(
         e.alias(c) for c, e in defaults.items() if c not in grouped_contracts.columns
@@ -170,9 +171,11 @@ def player_week_cap(
         list(CAP_COUNTING_STATUS)
     )
     # On no weekly roster: count it only if the players file still lists him with
-    # this team and not as cut or retired (e.g. reserve/left squad).
+    # this team and not as cut or retired (e.g. reserve/left squad). A departed row
+    # (`departed.departed_rows`) counts only in weeks the roster has him on the team.
     in_limbo = (
-        pl.col("roster_team").is_null()
+        ~pl.col("departed").fill_null(False)
+        & pl.col("roster_team").is_null()
         & (pl.col("latest_team").fill_null(pl.col("team")) == pl.col("team"))
         & ~pl.col("players_status").fill_null("").is_in(["CUT", "RET"])
     )

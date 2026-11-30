@@ -16,6 +16,7 @@ from . import (
     contract_detail,
     contracts,
     crosswalk,
+    departed,
     depth,
     estimates,
     gameday,
@@ -55,14 +56,13 @@ def _gameday_doc(season: int, week: int, path: Path | None = None) -> dict | Non
     return None
 
 
-def _shared_frames(season: int, week: int | None) -> dict:
+def _shared_frames(season: int, week: int | None, memory_path: Path | None = None) -> dict:
     """Everything that does not depend on the week being rolled up."""
     games = sources.read("games")
     wk = week or rosters.current_week(games, season)
     roster_raw = sources.read("rosters_weekly", season)
     injuries = sources.read("injuries", season)
-    cy = contracts.load_contract_years(season)
-    cy = crosswalk.fill_gsis_by_name(cy, roster_raw)
+    contract_file = sources.read("contracts")
     gameday_doc = _gameday_doc(season, wk)
     status = rosters.player_week_status(
         roster_raw,
@@ -73,6 +73,29 @@ def _shared_frames(season: int, week: int | None) -> dict:
         outlook=rosters.load_season_outlook(season),
         gameday=gameday.to_frame(gameday_doc),
     )
+    cy = contracts.load_contract_years(season, contract_file)
+    cy = crosswalk.fill_gsis_by_name(cy, roster_raw).with_columns(
+        pl.lit(False).alias("departed"), pl.lit(None, dtype=pl.String).alias("departed_from")
+    )
+    # Players who left a team this season keep their cap row for the weeks they were there.
+    memory = departed.read_memory(memory_path, season)
+    gone, unpriced = departed.departed_rows(
+        contract_file,
+        cy,
+        status,
+        season,
+        wk,
+        teams.nick_to_abbr(teams.load_teams()),
+        memory=memory,
+        hand=departed.load_hand_table(season),
+    )
+    if not gone.is_empty():
+        log.info(
+            "departed: %d cap rows kept for players who left a team (%s)",
+            gone.height,
+            ", ".join(f"{k}: {v}" for k, v in gone["departed_from"].value_counts().iter_rows()),
+        )
+        cy = pl.concat([cy, gone])
     return {
         "season": season,
         "week": wk,
@@ -81,7 +104,10 @@ def _shared_frames(season: int, week: int | None) -> dict:
         "players": sources.read("players"),
         "roster_raw": roster_raw,
         "injuries": injuries,
+        "contract_file": contract_file,
         "contract_years_base": cy,
+        "memory": memory,
+        "unpriced_departures": unpriced,
         "outlook": contracts.load_contract_outlook(season),
         "status": status,
         "depth_chart": depth.load_chart(season),
@@ -140,8 +166,8 @@ def team_week_info(shared: dict, week: int) -> pl.DataFrame:
     )
 
 
-def _build_frames(season: int, week: int | None) -> dict:
-    shared = _shared_frames(season, week)
+def _build_frames(season: int, week: int | None, memory_path: Path | None = None) -> dict:
+    shared = _shared_frames(season, week, memory_path)
     wk = shared["week"]
     w = _week_frames(shared, wk)
     try:
@@ -161,17 +187,30 @@ def _build_frames(season: int, week: int | None) -> dict:
     }
 
 
-def _reconcile(f: dict) -> reconcile.ReconcileReport | None:
+def _since_week(f: dict) -> int | None:
+    """The week the OverTheCap reference describes, or None without one."""
     if f["reference"] is None:
         return None
     as_of = reconcile.reference_date(f["reference"])
-    since = reconcile.reference_week(f["games"], f["season"], as_of) if as_of else None
+    return reconcile.reference_week(f["games"], f["season"], as_of) if as_of else None
+
+
+def _reconcile(f: dict) -> reconcile.ReconcileReport | None:
+    if f["reference"] is None:
+        return None
+    since = _since_week(f)
     # Count moves from the roster before the reference week: the weekly roster file and
     # the day the reference was read rarely line up within a week, so a cut or trade
     # that week may or may not be in OverTheCap's figure.
     base = max(since - 1, 1) if since else None
     moves = (
-        reconcile.roster_moves(f["status"], f["fact"], base, f["week"])
+        reconcile.roster_moves(
+            f["status"],
+            f["fact"],
+            base,
+            f["week"],
+            sizes=reconcile.contract_sizes(f["contract_file"]),
+        )
         if base and base < f["week"]
         else {}
     )
@@ -234,8 +273,12 @@ def _team_totals(roll: pl.DataFrame) -> pl.DataFrame:
     return roll.filter(pl.col("level") == "team").select("team", "cap_total", "players")
 
 
+def _memory_path(args: argparse.Namespace) -> Path | None:
+    return Path(args.cap_memory) if getattr(args, "cap_memory", None) else None
+
+
 def cmd_build(args: argparse.Namespace) -> int:
-    f = _build_frames(args.season, args.week)
+    f = _build_frames(args.season, args.week, _memory_path(args))
     report = None
     rep = _reconcile(f)
     if rep is not None:
@@ -271,7 +314,7 @@ def _max_week(df: pl.DataFrame, season: int) -> int | None:
 def cmd_export(args: argparse.Namespace) -> int:
     from . import export
 
-    f = _build_frames(args.season, args.week)
+    f = _build_frames(args.season, args.week, _memory_path(args))
     rep = _reconcile(f)
     report = rep.to_dict() if rep is not None else None
     history, history_players = ([], []) if args.fixture else _history(f)
@@ -281,11 +324,16 @@ def cmd_export(args: argparse.Namespace) -> int:
         "injury_week": _max_week(f["injuries"], f["season"]),
         "reference_as_of": report["reference_as_of"] if report else None,
     }
+    dead_charges = reconcile.load_dead_charges(f["season"])
+    estimated = departed.provisional_dead(
+        f["fact"], f["status"], f["roster_raw"], f["week"], _since_week(f), dead_charges
+    )
+    dead_charges = export.with_estimated_dead(dead_charges, estimated)
     data = export.build_export(
         season=f["season"],
         week=f["week"],
         teams=f["teams"],
-        team_summary=f["team_summary"],
+        team_summary=export.add_estimated_dead(f["team_summary"], estimated),
         rollup=f["rollup"],
         fact=f["fact"],
         games=f["games"],
@@ -296,7 +344,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         depth_roles=depth.roles_for(
             f["depth_chart"], f["status"], f["games"], f["season"], f["week"]
         ),
-        dead_charges=reconcile.load_dead_charges(f["season"]),
+        dead_charges=dead_charges,
         outlook=f["outlook"],
         contracts=contract_detail.load_contract_details(f["fact"], f["season"]),
         gameday=gameday.site_summary(f["gameday"]),
@@ -317,7 +365,14 @@ def cmd_export(args: argparse.Namespace) -> int:
         reconcile_report=report,
         totals=totals,
         previous=previous,
+        unpriced=f["unpriced_departures"],
+        estimated_dead=estimated,
     )
+    if args.memory_out:
+        n = departed.write_memory(
+            Path(args.memory_out), f["memory"], f["contract_years_base"], f["season"]
+        )
+        print(f"cap memory: {n} rows -> {args.memory_out}")
     health.write_totals(Path(args.totals_out), data, totals)
     health.write_report(Path(args.health_out), issues)
     print(health.format_issues(issues))
@@ -390,6 +445,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="captracker")
     parser.add_argument("--season", type=int, default=DEFAULT_SEASON)
     parser.add_argument("--week", type=int, default=None)
+    parser.add_argument(
+        "--cap-memory",
+        default=None,
+        help="cap_memory.json from the last published run: cap rows of players who left a team",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -423,6 +483,11 @@ def main(argv: list[str] | None = None) -> int:
         help="where to write this run's team totals (published with the site)",
     )
     p.add_argument("--health-out", default=str(OUT_DIR / "health.json"))
+    p.add_argument(
+        "--memory-out",
+        default=str(WEB_PUBLIC / "data" / "cap_memory.json"),
+        help="where to write the cap memory (published with the site for the next run)",
+    )
     p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("gameday", help="read gameday inactive lists (ESPN, unofficial)")

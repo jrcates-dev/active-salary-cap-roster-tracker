@@ -39,7 +39,15 @@ export function DeadMoney({ charges, total, asOf }: { charges: DeadCharge[]; tot
             </thead>
             <tbody>
               {charges.map((c, i) => (
-                <Row key={`${c.name}-${i}`} name={c.name} pos={c.pos} amount={c.amount} whole={whole} max={max} />
+                <Row
+                  key={`${c.name}-${i}`}
+                  name={c.name}
+                  pos={c.pos}
+                  note={c.estimated ? `Released week ${c.released_week ?? "?"} · estimated until OverTheCap's table is refreshed` : undefined}
+                  amount={c.amount}
+                  whole={whole}
+                  max={max}
+                />
               ))}
               {rest > 0 && (
                 <Row

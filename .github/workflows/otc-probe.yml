@@ -13,9 +13,4 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: pip install lxml
-      - run: >
-          python .github/otc_probe.py
-          https://overthecap.com/salary-cap/new-orleans-saints
-          https://overthecap.com/player/justin-reid/6953/
-          https://overthecap.com/player/brandon-aiyuk/8765/
-          https://overthecap.com/salary-cap-space
+      - run: python .github/otc_probe.py

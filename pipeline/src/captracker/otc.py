@@ -645,6 +645,10 @@ def overlay(
 # --- archived team pages ------------------------------------------------------------
 
 ARCHIVE_RETRY_DAYS = 7
+# The Internet Archive answers in seconds to minutes; one run spends at most this much.
+ARCHIVE_MAX_PAGES = 60
+ARCHIVE_MAX_SECONDS = 600
+ARCHIVE_TIMEOUT = 45
 # Archived pages tried per team, newest first.
 ARCHIVE_TRIES_PER_TEAM = 3
 
@@ -681,35 +685,36 @@ def archive_backfill(
     get: Callable[[str], bytes] | None = None,
     today: date | None = None,
     pause: float = PAUSE,
-    max_pages: int = 60,
+    max_pages: int = ARCHIVE_MAX_PAGES,
+    max_seconds: float = ARCHIVE_MAX_SECONDS,
 ) -> list[dict]:
     """Cap numbers for departed players nothing else prices, from archived team pages.
 
-    `unpriced` is `departed.departed_rows`' list (team, gsis_id, name, last_week). For
-    each team, the archived copies of its OverTheCap page from the weeks those players
-    were on its books are read newest first; a player listed on one gets the cap number
-    shown there. What is found is added to `doc["archived"]` (kept across runs, read
-    by `departed.departed_rows` like the hand table); a player not found is not tried
-    again for ARCHIVE_RETRY_DAYS. Returns the rows found this run.
+    `unpriced` is `departed.departed_rows`' list (team, gsis_id, name, last_week),
+    largest deal first. For each team, the archived copies of its OverTheCap page from
+    before each player's release are read newest first; a player listed on one gets the
+    cap number shown there. What is found is added to `doc["archived"]` (kept across
+    runs, read by `departed.departed_rows` like the hand table); a player not found is
+    not tried again for ARCHIVE_RETRY_DAYS. The Internet Archive is slow, so a run stops
+    after `max_pages` requests or `max_seconds` and leaves the rest for the next run.
+    Returns the rows found this run.
     """
     today = today or datetime.now(UTC).date()
     tried: dict[str, str] = doc.setdefault("archive_tried", {})
     have = {(a["team"], a["gsis_id"]) for a in doc.setdefault("archived", [])}
-    todo = [
-        u
-        for u in unpriced
-        if (u["team"], u["gsis_id"]) not in have
-        and not (
-            tried.get(f"{u['team']}|{u['gsis_id']}")
-            and date.fromisoformat(tried[f"{u['team']}|{u['gsis_id']}"])
-            > today - timedelta(days=ARCHIVE_RETRY_DAYS)
-        )
-    ]
+
+    def due(u: dict) -> bool:
+        last = tried.get(f"{u['team']}|{u['gsis_id']}")
+        return not last or date.fromisoformat(last) <= today - timedelta(days=ARCHIVE_RETRY_DAYS)
+
+    todo = [u for u in unpriced if (u["team"], u["gsis_id"]) not in have and due(u)]
     if not todo:
         return []
     client = None
     if get is None:
-        client = httpx.Client(follow_redirects=True, timeout=90, headers={"User-Agent": USER_AGENT})
+        client = httpx.Client(
+            follow_redirects=True, timeout=ARCHIVE_TIMEOUT, headers={"User-Agent": USER_AGENT}
+        )
 
         def get(url: str) -> bytes:
             return _get(client, url, tries=2)
@@ -722,22 +727,26 @@ def archive_backfill(
     }
     season_open = f"{season}-03-01"
     found: list[dict] = []
+    started = time.monotonic()
     pages = 0
+
+    def spent() -> bool:
+        return pages >= max_pages or time.monotonic() - started > max_seconds
+
+    # A copy must predate his release: the first game of the week after his last.
+    def before(p: dict) -> str:
+        return weeks.get(int(p["last_week"]) + 1) or today.isoformat()
+
     by_team: dict[str, list[dict]] = {}
-    for u in todo:
+    for u in todo:  # largest deal first, so the biggest gaps are filled first
         by_team.setdefault(u["team"], []).append(u)
-    for team, players in sorted(by_team.items()):
-        if pages >= max_pages:
+    for team, players in by_team.items():
+        if spent():
             break
         url = f"overthecap.com/salary-cap/{team_slug(names[team])}"
-
-        # A copy must predate his release: the first game of the week after his last.
-        def before(p: dict) -> str:
-            return weeks.get(int(p["last_week"]) + 1) or today.isoformat()
-
         try:
-            snaps = archive_snapshots(get, url, season_open, max(before(p) for p in players))
             pages += 1
+            snaps = archive_snapshots(get, url, season_open, max(before(p) for p in players))
         except (RuntimeError, ValueError) as exc:
             log.warning("archive lookup for %s failed: %s", team, exc)
             continue
@@ -746,9 +755,12 @@ def archive_backfill(
             oid = otc_ids.get(p["gsis_id"])
             ok = [ts for ts in snaps if f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}" < before(p)]
             hit = None
+            ts = ""
+            complete = True
             for ts in list(reversed(ok))[:ARCHIVE_TRIES_PER_TEAM]:
                 if ts not in cache:
-                    if pages >= max_pages:
+                    if spent():
+                        complete = False
                         break
                     time.sleep(pause)
                     pages += 1
@@ -774,7 +786,8 @@ def archive_backfill(
                 if hit is not None:
                     break
             if hit is None:
-                tried[f"{team}|{p['gsis_id']}"] = today.isoformat()
+                if complete:
+                    tried[f"{team}|{p['gsis_id']}"] = today.isoformat()
                 continue
             row = {
                 "team": team,

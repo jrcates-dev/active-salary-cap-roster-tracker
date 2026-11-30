@@ -9,6 +9,7 @@ __pycache__/
 # Pipeline data (downloaded sources and generated snapshots are never committed)
 pipeline/data/raw/
 pipeline/data/out/
+pipeline/data/otc_*.json
 
 # Env
 .env

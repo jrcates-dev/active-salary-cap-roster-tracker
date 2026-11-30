@@ -30,13 +30,14 @@ import json
 import logging
 import re
 import time
+import zlib
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import polars as pl
-from lxml import html
+from lxml import etree, html
 
 from .config import DATA_DIR
 
@@ -75,7 +76,14 @@ ROSTER_MONEY = [
 
 
 class ParseError(ValueError):
-    """The page is not in the shape this module reads."""
+    """The page is not in the shape this module reads. A ValueError, so one handler
+    catches it with the other ways a page can be unreadable (a broken download, gzip
+    or markup)."""
+
+
+# Everything that can go wrong reading one page: a failed download, a bad gzip stream,
+# broken markup, or a page not in the shape this module reads.
+UNREADABLE = (RuntimeError, ValueError, OSError, EOFError, zlib.error, etree.LxmlError)
 
 
 def default_path(season: int) -> Path:
@@ -430,7 +438,7 @@ def fetch(
             missing = sorted(set(nick_to_abbr.values()) - set(by_abbr))
             raise ParseError(f"cap space table is missing {missing}")
         doc.update(base_cap=base, league=by_abbr, league_as_of=stamp)
-    except (RuntimeError, ParseError) as exc:
+    except UNREADABLE as exc:
         errors.append(f"salary-cap-space: {exc}")
         log.warning("OverTheCap cap space page: %s", exc)
 
@@ -442,7 +450,7 @@ def fetch(
             if len(page["roster"]) < MIN_PLAYERS:
                 raise ParseError(f"only {len(page['roster'])} players")
             doc["teams"][row["team"]] = {"as_of": stamp, **page}
-        except (RuntimeError, ParseError) as exc:
+        except UNREADABLE as exc:
             errors.append(f"{row['team']}: {exc}")
             log.warning("OverTheCap %s page: %s", row["team"], exc)
     if client is not None:
@@ -800,7 +808,7 @@ def archive_backfill(
                         cache[ts] = parse_team_page(
                             get(f"{ARCHIVE}/web/{ts}id_/https://{url}"), season
                         )
-                    except (RuntimeError, ParseError) as exc:
+                    except UNREADABLE as exc:
                         log.info("archived %s page %s unreadable: %s", team, ts, exc)
                         cache[ts] = None
                 page = cache[ts]
@@ -839,7 +847,7 @@ def archive_backfill(
                         seasons = parse_player_seasons(
                             get(f"{ARCHIVE}/web/{shot}id_/https://{page_url}")
                         )
-                    except (RuntimeError, ParseError) as exc:
+                    except UNREADABLE as exc:
                         log.info("archived %s page %s unreadable: %s", page_url, shot, exc)
                         continue
                     row = next(

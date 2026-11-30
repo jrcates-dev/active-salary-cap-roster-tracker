@@ -4,7 +4,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AvailabilityBar, AvailabilityLegend, Swatch } from "@/components/Availability";
 import { MatchupChart, type MatchupHalf, type MatchupRow } from "@/components/matchup/MatchupChart";
+import { GameWhen } from "@/components/GameWhen";
 import { Logo } from "@/components/Logo";
+import { InactivesDue } from "@/components/matchup/InactivesDue";
+import { kickoffAt } from "@/lib/clock";
 import { ContractLink } from "@/components/contract/ContractLink";
 import { StarterKey, StarterMark } from "@/components/Starter";
 import { SectionNav } from "@/components/site/SectionNav";
@@ -138,10 +141,14 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
             <Link href={`/matchups/?week=${g.week}`} className="hover:text-ink">
               Week {g.week}
             </Link>{" "}
-            · {final ? "Final" : kickoffLabel(g)}
+            · <GameWhen final={final} label={kickoffLabel(g)} kickoff={kickoffAt(g.gameday, g.gametime)} />
             {future && " · early look"}
           </p>
-          {inactives && <p className="-mt-3 text-center text-[13px] text-ink-3">{inactives}</p>}
+          {inactives && (
+            <p className="-mt-3 text-center text-[13px] text-ink-3">
+              {"text" in inactives ? inactives.text : <InactivesDue due={inactives.due} dueAt={inactives.dueAt} kickoff={inactives.kickoff} />}
+            </p>
+          )}
           {(future || past) && (
             <p className="mx-auto max-w-xl text-center text-[13px] text-ink-3">
               {future

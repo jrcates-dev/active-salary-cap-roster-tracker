@@ -35,10 +35,12 @@ const SHORT: Record<string, string> = {
 };
 
 /**
- * Every cap dollar not playing this week: this game's absences, every reserve list,
- * and the team's dead money for the year.
+ * Money on players who are not playing this week: this game's absences and every
+ * reserve list, the ones done for the season too. Dead money is drawn on the bar and
+ * has its own chip, but it is a front-office figure, not this week's injuries, so it
+ * stays out of the default ranking.
  */
-const totalOut = (r: HistoryRow, dead: number) => outOf(r) + (r.cap_inactive_year ?? 0) + dead;
+const playersOut = (r: HistoryRow) => outOf(r) + (r.cap_inactive_year ?? 0);
 
 /** What the number beside each bar means, by the legend entry that ranks the board. */
 const MEANING: Record<string, string> = {
@@ -62,9 +64,9 @@ export interface BoardTeam {
 }
 
 /**
- * All 32 teams on one shared axis, ranked by total money out (this week's absences,
- * every reserve list and the year's dead money) until the reader picks a legend
- * entry. Dead money is a season figure, so every week shows the current one. Clicking an entry ranks teams by that money;
+ * All 32 teams on one shared axis, ranked by money on players out (this week's
+ * absences and every reserve list) until the reader picks a legend entry. Dead money
+ * is a season figure, so every week shows the current one. Clicking an entry ranks teams by that money;
  * a second click flips the order and a third clears the focus, back to this
  * default view. While an entry is picked, its band is outlined and the rest fade.
  * A week picker replays past weeks and keeps the chosen order. Each segment links
@@ -90,16 +92,14 @@ export function InactiveBoard({
   const byTeam = Object.fromEntries(teams.map((t) => [t.team, t]));
   const deadOf = (r: HistoryRow) => byTeam[r.team]?.dead ?? 0;
   const amount = (r: HistoryRow, k: SliceKey) => (k === "dead" ? deadOf(r) : (COLUMN[k]?.(r) ?? 0));
-  const outOf = (r: HistoryRow) => totalOut(r, deadOf(r));
-  // Unfocused, the board ranks and labels each team by its total money out.
-  const value = (r: HistoryRow) => (sort.focused ? amount(r, sort.key) : outOf(r));
+  // Unfocused, the board ranks and labels each team by the money on players out.
+  const value = (r: HistoryRow) => (sort.focused ? amount(r, sort.key) : playersOut(r));
   const rows = history
     .filter((h) => h.week === shown && h.unit === "all" && byTeam[h.team])
     .sort(
       (a, b) =>
         byDir(value(a), value(b), sort.dir) ||
-        byDir(outOf(a), outOf(b), "desc") ||
-        byDir(outOf(a), outOf(b), "desc") ||
+        byDir(playersOut(a), playersOut(b), "desc") ||
         byTeam[a.team].nick.localeCompare(byTeam[b.team].nick),
     );
   const scale = Math.max(1, ...rows.map((r) => r.cap_total + deadOf(r)));
@@ -174,7 +174,7 @@ export function InactiveBoard({
                 content={<ValueTip team={t.name} week={shown} row={r} dead={t.dead} sortKey={sort.focused ? sort.key : null} />}
               >
                 <span className="block text-sm font-medium">{money(value(r))}</span>
-                <span className="block text-[11px] text-ink-3">{sort.focused ? SHORT[sort.key] : "total out"}</span>
+                <span className="block text-[11px] text-ink-3">{sort.focused ? SHORT[sort.key] : "players out"}</span>
               </Tip>
             </li>
           );
@@ -217,18 +217,18 @@ function ValueTip({
         {team} · Week {week}
       </TipTitle>
       <p className="mb-1.5 text-ink-2">
-        Total out: every cap dollar not on the field this week. Players out for this game, players done for the
-        season, and dead money for the year.
+        Players out: cap money on players not on the field this week, out for this game or done for the season. Dead money is shown
+        beside it and ranks the board from its own chip.
       </p>
       <TipRow label="Out" value={money(outOf(row))} swatch={<Swatch k="inactive" />} />
       {reserveLine(outOf(row), row.cap_inactive_season) && (
         <p className="mb-0.5 text-ink-3">{reserveLine(outOf(row), row.cap_inactive_season)}</p>
       )}
       <TipRow label="Out for season" value={money(row.cap_inactive_year ?? 0)} swatch={<Swatch k="year" />} />
-      <TipRow label="Dead money" value={money(dead)} swatch={<Swatch k="dead" />} />
       <div className="mt-1 border-t border-line pt-1">
-        <TipRow label="Total out" value={money(totalOut(row, dead))} />
+        <TipRow label="Players out" value={money(playersOut(row))} />
       </div>
+      <TipRow label="Dead money" value={money(dead)} swatch={<Swatch k="dead" />} />
     </>
   );
 }

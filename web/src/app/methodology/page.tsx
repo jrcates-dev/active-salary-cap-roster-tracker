@@ -145,6 +145,11 @@ export default async function MethodologyPage() {
             The scorecard on the Matchups page counts every played row this season, and singles out the big edges: the sides 10 or more places apart
             in league rank.
           </li>
+          <li>
+            The site is rebuilt on a schedule, so between builds a page reads your clock: a game past kickoff with no final score shows as in progress,
+            and an inactive deadline that has passed says the lists are late. An open page checks every few minutes for a newer build and offers a
+            refresh.
+          </li>
         </Section>
 
         <Section title="Ages">

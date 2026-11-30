@@ -5,6 +5,7 @@ import { BottomTabs } from "@/components/site/BottomTabs";
 import { Footer } from "@/components/site/Footer";
 import { Header } from "@/components/site/Header";
 import { ScrollMemory } from "@/components/site/ScrollMemory";
+import { UpdatePill } from "@/components/site/UpdatePill";
 import { getSnapshot } from "@/lib/data";
 import "./globals.css";
 
@@ -29,6 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Footer snapshot={snapshot} />
         <BottomTabs />
         <ContractSheet />
+        {!snapshot.fixture && <UpdatePill builtAt={snapshot.generated_at} />}
       </body>
     </html>
   );

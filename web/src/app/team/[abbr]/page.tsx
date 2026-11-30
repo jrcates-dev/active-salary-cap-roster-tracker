@@ -17,6 +17,7 @@ import { Hero, SectionHead, WRAP } from "@/components/ui";
 import { teamVars, UNITS } from "@/design/tokens";
 import { outOf, slicesOf } from "@/lib/availability";
 import { GameWhen } from "@/components/GameWhen";
+import { shareMeta } from "@/lib/share";
 import { kickoffAt } from "@/lib/clock";
 import { getSnapshot, groupLeagueStats, kickoffLabel, leagueHistoryAverage, matchupHref, teamGame, teamView } from "@/lib/data";
 import { dayLabel, money, pct } from "@/lib/format";
@@ -35,7 +36,16 @@ export async function generateMetadata({ params }: { params: Promise<{ abbr: str
   const { abbr } = await params;
   const s = await getSnapshot();
   const t = s.teams.find((x) => x.team === abbr.toUpperCase());
-  return { title: t ? `${t.name} · Week ${s.week}` : "Team not found" };
+  if (!t) return { title: "Team not found" };
+  const title = `${t.name} · Week ${s.week}`;
+  return {
+    title,
+    ...shareMeta({
+      title: `${t.name} cap tracker`,
+      description: `How much of the ${t.nick}' cap is on the field in week ${s.week}, by unit and position group, and who is out.`,
+      image: `/team/${t.team}/og.png`,
+    }),
+  };
 }
 
 export default async function TeamPage({ params }: { params: Promise<{ abbr: string }> }) {

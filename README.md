@@ -43,6 +43,8 @@ refresh on time too. One-time setup, about 15 minutes:
    - Repository permissions: *Actions* > **Read and write** (Metadata read-only is added
      for you). Nothing else.
    - Expiration: up to a year. Note the date; the game-day runs stop when it expires.
+     If they stop, the Monday daily run fails its health check with "No game-day run
+     on Sun …" (and emails you), so a lapsed token shows up the day after.
 2. **The schedule.** Make a free account at [cron-job.org](https://cron-job.org) and
    create a cron job:
    - URL: `https://api.github.com/repos/jrcates-dev/active-salary-cap-roster-tracker/actions/workflows/ingest.yml/dispatches`

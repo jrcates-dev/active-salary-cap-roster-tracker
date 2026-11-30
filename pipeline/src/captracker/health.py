@@ -5,6 +5,8 @@ site down; a failed check fails the workflow run afterwards, which emails the re
 
   error    a source stopped updating, or a team falls outside the reconciliation gate
            while the reference is fresh and no roster move explains it
+  error    no game-day run read inactive lists last Sunday (checked the day after;
+           a warning for the rest of the week): the outside scheduler stopped
   warning  teams that moved more than 1% from the OverTheCap reference since it was
            entered (trades, cuts, new contracts), a team's total moved more than 1%
            since the last published run, or the reference is more than 30 days old
@@ -72,6 +74,7 @@ def evaluate(
     today: date | None = None,
     unpriced: list[dict] | None = None,
     estimated_dead: list[dict] | None = None,
+    missed_gameday: date | None = None,
 ) -> list[Issue]:
     today = today or datetime.now(UTC).date()
     issues: list[Issue] = []
@@ -193,6 +196,22 @@ def evaluate(
                     "check the contracts file.",
                 )
             )
+
+    # 6. Game-day runs. cron-job.org starts them; if its token expires or the job is
+    #    paused, Sunday's inactives never reach the site and nothing else says so.
+    #    Loud (an error, which emails) the day after; a warning for the rest of the week.
+    if missed_gameday:
+        day = f"{missed_gameday:%a %b} {missed_gameday.day}"
+        issues.append(
+            Issue(
+                "error" if (today - missed_gameday).days <= 1 else "warning",
+                f"No game-day run on {day}",
+                f"No run read the inactive lists for {day}'s games, so the site showed "
+                "Friday's injury report all day. Check the cron-job.org job that starts the "
+                'gameday runs (README, "Game-day refreshes"): its GitHub token may have '
+                "expired or the job may be paused.",
+            )
+        )
     return issues
 
 

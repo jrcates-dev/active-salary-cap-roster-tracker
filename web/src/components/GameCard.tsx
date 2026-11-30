@@ -38,7 +38,7 @@ export function GameCard({ game: g, teams }: { game: CardGame; teams: CardTeams 
         {side(g.home)}
       </div>
       {g.edge && (
-        <p className="mt-2.5 truncate border-t border-line pt-2 text-xs text-ink-3" title={g.edge.title}>
+        <p className="mt-2.5 border-t border-line pt-2 text-xs text-ink-3 sm:truncate" title={g.edge.title}>
           <span className="font-medium text-ink-2">Edge</span> {g.edge.short}
         </p>
       )}

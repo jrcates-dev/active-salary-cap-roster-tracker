@@ -69,10 +69,11 @@ jobs:
       CAPTRACKER_SEASON: ${{ inputs.season || '2026' }}
       WEEK_INPUT: ${{ inputs.week }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
+          activate-environment: true
           cache-dependency-glob: pipeline/pyproject.toml
       - run: uv pip install -e .
 
@@ -91,7 +92,7 @@ jobs:
           if [ -s previous_gameday.json ]; then PREV="--previous previous_gameday.json"; fi
           captracker $WEEK_ARG gameday $PREV --out gameday.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gameday-${{ github.run_id }}
           path: pipeline/gameday.json
@@ -132,7 +133,7 @@ jobs:
       CAPTRACKER_SEASON: ${{ inputs.season || '2026' }}
       WEEK_INPUT: ${{ inputs.week }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Check repository visibility
         id: visibility
@@ -144,11 +145,12 @@ jobs:
           if [ "$private" = "true" ]; then echo "public=false" >> "$GITHUB_OUTPUT"; else echo "public=true" >> "$GITHUB_OUTPUT"; fi
           echo "private=$private"
 
-      # setup-uv creates and activates a venv (VIRTUAL_ENV, on PATH) when
-      # python-version is set, so install into it and call the tools bare.
-      - uses: astral-sh/setup-uv@v5
+      # setup-uv creates and activates a venv (VIRTUAL_ENV, on PATH) with
+      # activate-environment, so install into it and call the tools bare.
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
+          activate-environment: true
           cache-dependency-glob: pipeline/pyproject.toml
       - run: uv pip install -e .
 
@@ -157,7 +159,7 @@ jobs:
 
       # The lists the gameday job read; build and export pick them up from here, and the
       # site publishes them as data/gameday.json for the next run.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: gameday-${{ github.run_id }}
           path: web/public/data
@@ -209,7 +211,7 @@ jobs:
         run: captracker health
 
       - name: Upload pipeline snapshot
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: snapshot-${{ github.run_id }}
           path: |
@@ -218,11 +220,11 @@ jobs:
           retention-days: 14
 
       # --- Public repo: build the static site and hand it to GitHub Pages. ---
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.visibility.outputs.public == 'true'
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.visibility.outputs.public == 'true'
         with:
           node-version: 22
@@ -234,13 +236,15 @@ jobs:
         env:
           # A project site is served from /<repo-name>.
           PAGES_BASE_PATH: /${{ github.event.repository.name }}
+          # Share cards (og:image) need absolute URLs.
+          SITE_ORIGIN: https://${{ github.repository_owner }}.github.io
           # Never publish the synthetic fixture: fail the build if the real snapshot
           # is missing or unreadable.
           REQUIRE_SNAPSHOT: "1"
         run: |
           pnpm install --frozen-lockfile
           pnpm build
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: steps.visibility.outputs.public == 'true'
         with:
           path: web/out
@@ -282,7 +286,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       # The site is already live; failing here emails the repo owner. Only the daily
       # run does: a game-day rebuild would repeat the same email every 10 minutes.
       - name: Fail the run if a health check failed

@@ -13,7 +13,7 @@ export interface Pair {
   def: string[];
   offLabel: string;
   defLabel: string;
-  /** Two or three characters for a card: "OL", "front", "RBs". */
+  /** Two or three characters for a card, so an edge fits one line: "OL", "DL", "RBs". */
   offShort: string;
   defShort: string;
 }
@@ -27,7 +27,7 @@ export const PAIRS: Pair[] = [
     offLabel: "offensive line",
     defLabel: "defensive front",
     offShort: "OL",
-    defShort: "front",
+    defShort: "DL",
   },
   {
     key: "coverage",
@@ -36,8 +36,8 @@ export const PAIRS: Pair[] = [
     def: ["CB", "S"],
     offLabel: "receivers and tight ends",
     defLabel: "secondary",
-    offShort: "receivers",
-    defShort: "secondary",
+    offShort: "WRs",
+    defShort: "DBs",
   },
   {
     key: "run",

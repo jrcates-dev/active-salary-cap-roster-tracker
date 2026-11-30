@@ -8,6 +8,7 @@ import { GameWhen } from "@/components/GameWhen";
 import { Logo } from "@/components/Logo";
 import { InactivesDue } from "@/components/matchup/InactivesDue";
 import { kickoffAt } from "@/lib/clock";
+import { shareMeta } from "@/lib/share";
 import { ContractLink } from "@/components/contract/ContractLink";
 import { StarterKey, StarterMark } from "@/components/Starter";
 import { SectionNav } from "@/components/site/SectionNav";
@@ -66,7 +67,15 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const g = gamesFor(s).find((x) => slugOf(x) === slug);
   if (!g) return { title: "Matchup not found" };
   const nick = (a: string) => s.teams.find((t) => t.team === a)?.nick ?? a;
-  return { title: `${nick(g.away_team)} at ${nick(g.home_team)} · Week ${g.week}` };
+  const title = `${nick(g.away_team)} at ${nick(g.home_team)} · Week ${g.week}`;
+  return {
+    title,
+    ...shareMeta({
+      title,
+      description: "Cap money matched up, position group against position group: who has the edge on the field.",
+      image: `/matchup/${slug}/og.png`,
+    }),
+  };
 }
 
 export default async function MatchupPage({ params }: { params: Promise<{ slug: string }> }) {

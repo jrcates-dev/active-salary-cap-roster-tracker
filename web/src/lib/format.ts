@@ -49,13 +49,14 @@ export const UNIT_LABEL: Record<string, string> = {
   special_teams: "Special teams",
 };
 
-/** "Mon Nov 9, 07:30 UTC" from an ISO timestamp; fixed to UTC so the build is stable. */
+/** "Sun Nov 29, 7:40 PM ET" from an ISO timestamp; a fixed zone keeps the build stable. */
 export function stampLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
-  return `${day}, ${time} UTC`;
+  // Eastern, like kickoffs and inactive deadlines, so a reader compares like with like.
+  const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/New_York" });
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  return `${day}, ${time} ET`;
 }
 
 /** "11:42 AM ET" from an ISO time: game-day times read in Eastern, like kickoffs. */

@@ -1,7 +1,7 @@
 """Gameday inactive lists (ESPN, unofficial): when a list counts as posted, what the
 document keeps between runs, and how a posted list settles the injury report."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
 import pytest
@@ -342,3 +342,31 @@ def test_a_game_espn_cannot_answer_for_is_reported_missing():
 
     doc = _collect(KICKOFF - timedelta(minutes=50), down)
     assert doc["games"] == [] and doc["missing"] == ["2026_11_MIA_BUF"]
+
+
+def test_a_run_in_a_window_records_the_game_day():
+    espn = _espn([("1", True)])
+    doc = _collect(KICKOFF - timedelta(minutes=80), espn, previous={"windows_seen": ["2026-11-15"]})
+    assert doc["windows_seen"] == ["2026-11-15", "2026-11-22"]
+
+
+def test_a_run_outside_any_window_keeps_the_record_and_starts_none():
+    espn = _espn([("1", True)])
+    early = KICKOFF - timedelta(hours=3)
+    assert "windows_seen" not in _collect(early, espn)
+    doc = _collect(early, espn, previous={"windows_seen": ["2026-11-15"]})
+    assert doc["windows_seen"] == ["2026-11-15"]
+
+
+def test_missed_sunday():
+    games = _games(final=True)
+    monday = date(2026, 11, 23)
+    # Sunday Nov 22 had games and no run saw them.
+    assert gameday.missed_sunday({"windows_seen": ["2026-11-15"]}, games, 2026, monday) == date(
+        2026, 11, 22
+    )
+    assert gameday.missed_sunday({"windows_seen": ["2026-11-22"]}, games, 2026, monday) is None
+    # A document from before the record existed says nothing.
+    assert gameday.missed_sunday({"games": []}, games, 2026, monday) is None
+    # More than a week on, the next Sunday is the one that counts.
+    assert gameday.missed_sunday({"windows_seen": []}, games, 2026, date(2026, 12, 1)) is None

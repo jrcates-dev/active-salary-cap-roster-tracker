@@ -36,6 +36,8 @@ class Source:
     url: str
     filename: str
     per_season: bool = False
+    # Missing before the season's first game; `fetch_all` goes on without it.
+    optional: bool = False
 
     def path(self, season: int | None = None) -> Path:
         return RAW_DIR / self.filename.format(season=season)
@@ -72,6 +74,15 @@ SOURCES: dict[str, Source] = {
         f"{NFLVERSE_RELEASES}/depth_charts/depth_charts_{{season}}.parquet",
         "depth_charts_{season}.parquet",
         per_season=True,
+    ),
+    # One row per team per game: sacks, carries, targets, EPA. The matchup pages set
+    # each game's money edges against what happened on the field.
+    "stats_team": Source(
+        "stats_team",
+        f"{NFLVERSE_RELEASES}/stats_team/stats_team_week_{{season}}.parquet",
+        "stats_team_week_{season}.parquet",
+        per_season=True,
+        optional=True,
     ),
     "games": Source(
         "games",

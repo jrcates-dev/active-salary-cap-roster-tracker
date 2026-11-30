@@ -42,10 +42,15 @@ def fetch(source: Source, season: int | None = None, *, force: bool = False) -> 
 def fetch_all(season: int, *, force: bool = False) -> dict[str, Path]:
     """Download every source the pipeline needs for one season."""
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    return {
-        name: fetch(src, season if src.per_season else None, force=force)
-        for name, src in SOURCES.items()
-    }
+    out: dict[str, Path] = {}
+    for name, src in SOURCES.items():
+        try:
+            out[name] = fetch(src, season if src.per_season else None, force=force)
+        except RuntimeError:
+            if not src.optional:
+                raise
+            log.warning("skipped optional source %s", name)
+    return out
 
 
 def read(name: str, season: int | None = None) -> pl.DataFrame:

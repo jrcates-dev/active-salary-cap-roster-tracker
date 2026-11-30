@@ -131,6 +131,20 @@ export default async function MethodologyPage() {
             The two biggest edges are the rows with the widest gap in league rank, leaving out the quarterback row. Money measures investment and
             availability, not form.
           </li>
+          <li>
+            An earlier game&apos;s edges come from that week&apos;s starters and statuses, rebuilt from the nflverse weekly rosters and injury reports.
+            The bars and lists on its page still show the current week.
+          </li>
+          <li>
+            Once a game is played, each row gets one measure for the offense from nflverse&apos;s weekly team stats: sacks per dropback for the line of
+            scrimmage, yards per target for pass catchers against coverage, yards per carry (every run, the quarterback&apos;s too) for the backfield
+            against linebackers, and EPA per dropback for the quarterback against the pass defense. The offense wins the row when it beats the
+            league&apos;s rate for the season; otherwise the defense does. An edge held up when the side with more money won its row.
+          </li>
+          <li>
+            The scorecard on the Matchups page counts every played row this season, and singles out the big edges: the sides 10 or more places apart
+            in league rank.
+          </li>
         </Section>
 
         <Section title="Ages">

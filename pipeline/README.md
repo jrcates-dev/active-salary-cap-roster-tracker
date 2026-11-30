@@ -131,6 +131,7 @@ injury news (a public IR tracker plus team announcements; never OverTheCap or Sp
 | `summary.py` | one row per team: availability totals, estimates, dead money and cap space |
 | `reconcile.py` | the 1% gate against the hand-entered OTC team totals, with per-team allowances for known gaps |
 | `health.py` | stale-source, reconciliation, drift and reference-age checks after each export |
-| `export.py` | the compact JSON the site reads (current week, week-by-week team history, and who was out or questionable in each earlier week), and the synthetic fixture |
+| `results.py` | what each offense did in each finished game (sacks, QB hits, yards per carry and per target, EPA per dropback) from nflverse's weekly team stats, for the matchup results and scorecard |
+| `export.py` | the compact JSON the site reads (current week, week-by-week team history, who was out or questionable in each earlier week, and each earlier week's money per position group for those games' edges), and the synthetic fixture |
 | `snapshot.py` | write the week's snapshot to `data/out/` |
 | `cli.py` | command-line entry point |

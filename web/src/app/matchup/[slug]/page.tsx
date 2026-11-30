@@ -25,16 +25,20 @@ import {
   leagueAverage,
   leagueRanks,
   MATCHUP_MODES,
+  moneyWeek,
   PAIRS,
   sideMoney,
   valueOf,
+  type Edge,
   type MatchupMode,
 } from "@/lib/matchup";
+import { edgeHeld, leagueCounts, MEASURES, offenseBeat, resultFor } from "@/lib/results";
 import type { Game, Player, Snapshot } from "@/lib/types";
 
 /**
  * Every game of the regular season is prerendered, so any week can be previewed.
- * Money always comes from the current week's rosters and statuses.
+ * The edges for an earlier game come from that week's starters and statuses; the bars
+ * and lists below always show the current week.
  */
 export const dynamicParams = false;
 
@@ -114,7 +118,10 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
     };
   };
   const halves = [half(away.team, home.team), half(home.team, away.team)];
-  const edges = biggestEdges(gameEdges(s, away.team, home.team));
+  const edges = biggestEdges(gameEdges(s, away.team, home.team, "starters", g.week));
+  const ownWeek = past && moneyWeek(s, g.week) === g.week;
+  const league = leagueCounts(s);
+  const played = final && resultFor(s, g, away.team) && resultFor(s, g, home.team);
   const strip = weekGames(s, g.week).map((x) => ({
     key: x.game_id,
     href: matchupHref(x),
@@ -139,7 +146,9 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
             <p className="mx-auto max-w-xl text-center text-[13px] text-ink-3">
               {future
                 ? `Money and injury statuses below are from week ${s.week}. They update each day as this game gets closer.`
-                : `Money and injury statuses below are from the current week ${s.week}, not from the week this game was played.`}
+                : ownWeek
+                  ? `The edges are from the starters and statuses of week ${g.week}. The bars and lists below are from the current week ${s.week}.`
+                  : `Money and injury statuses below are from the current week ${s.week}, not from the week this game was played.`}
             </p>
           )}
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-6">
@@ -172,6 +181,7 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
                       Starters on the field {money(x.winMoney.field)} ({indexLabel(x.winIndex)} league avg) vs {money(x.loseMoney.field)} (
                       {indexLabel(x.loseIndex)})
                     </p>
+                    {final && <EdgeVerdict s={s} g={g} e={e} nick={nick} />}
                   </div>
                 );
               })}
@@ -188,6 +198,7 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
         ]}
         items={[
           { id: "overview", label: "Edges" },
+          ...(played ? [{ id: "result", label: "Result" }] : []),
           { id: "payroll", label: "Payroll" },
           { id: "positions", label: "Position matchups" },
           { id: "out", label: "Who's out" },
@@ -196,6 +207,7 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
 
 
       <main className={`${WRAP} space-y-12 pt-8 pb-5 sm:pb-6`}>
+        {played && <GameResult s={s} g={g} league={league} vars={varsOf} />}
         <div id="payroll" className="scroll-mt-28">
           {/* Tale of the tape: both teams' bars on one dollar scale, so the bigger
               payroll draws the longer bar and the two compare at a glance. It sits on
@@ -254,6 +266,84 @@ export default async function MatchupPage({ params }: { params: Promise<{ slug: 
         </section>
       </main>
     </>
+  );
+}
+
+/** Under an edge card once the game is played: did the side with the money win its row? */
+function EdgeVerdict({ s, g, e, nick }: { s: Snapshot; g: Game; e: Edge; nick: (abbr: string) => string }) {
+  const c = resultFor(s, g, e.offTeam);
+  if (!c) return null;
+  const league = leagueCounts(s);
+  const held = edgeHeld(e, c, league);
+  const m = MEASURES[e.pair.key];
+  const rate = m.rate(c);
+  const avg = m.rate(league);
+  if (held === null || rate === null || avg === null) return null;
+  return (
+    <p className="mt-2 border-t border-line-2 pt-2 text-[13px] text-ink-2">
+      <span className={`font-semibold ${held ? "text-ink" : "text-ink-3"}`}>{held ? "✓ Held up." : "✗ Didn't hold."}</span>{" "}
+      {nick(e.offTeam)} offense: {m.detail(c)}, {m.fmt(rate)} (league {m.fmt(avg)}).
+    </p>
+  );
+}
+
+/**
+ * A finished game's line for each offense, one row per matchup, each figure read
+ * against the league's rate this season. The mark says which side won the row.
+ */
+function GameResult({
+  s,
+  g,
+  league,
+  vars,
+}: {
+  s: Snapshot;
+  g: Game;
+  league: ReturnType<typeof leagueCounts>;
+  vars: (abbr: string) => CSSProperties;
+}) {
+  const nick = (abbr: string) => s.teams.find((t) => t.team === abbr)?.nick ?? abbr;
+  const offenses = [g.away_team, g.home_team];
+  return (
+    <section id="result" aria-label="How the game played out" className="scroll-mt-28">
+      <SectionHead title="How it played out" aside={<span className="text-ink-3">Each offense against the league rate this season</span>} />
+      <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 [&>*]:min-w-0">
+        {offenses.map((off) => {
+          const def = off === g.away_team ? g.home_team : g.away_team;
+          const c = resultFor(s, g, off)!;
+          return (
+            <div key={off} className="tc border-t-[3px] pt-3" style={{ ...vars(off), borderColor: "var(--team)" }}>
+              <p className="mb-2 text-[15px] font-semibold">
+                {nick(off)} offense <span className="font-normal text-ink-3">vs {nick(def)} defense</span>
+              </p>
+              <dl className="divide-y divide-line">
+                {PAIRS.map((p) => {
+                  const m = MEASURES[p.key];
+                  const rate = m.rate(c);
+                  const avg = m.rate(league);
+                  const beat = offenseBeat(m, c, league);
+                  return (
+                    <div key={p.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-2">
+                      <dt className="min-w-0">
+                        <span className="block text-[13px] text-ink-2">{p.label}</span>
+                        <span className="num block text-xs text-ink-3">{m.detail(c)}</span>
+                      </dt>
+                      <dd className="num text-right">
+                        <span className="block text-[15px] font-medium">{rate === null ? "–" : m.fmt(rate)}</span>
+                        <span className="block text-xs text-ink-3">
+                          {avg === null ? "" : `league ${m.fmt(avg)}`}
+                          {beat !== null && <> · {beat ? "offense won" : "defense won"}</>}
+                        </span>
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

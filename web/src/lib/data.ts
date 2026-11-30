@@ -64,6 +64,8 @@ function normalize(s: Snapshot): Snapshot {
     players: s.players.map((p) => aged(p.flag === "inactive" ? { ...p, out_tag: tag(p, s.week) } : p)),
     history: s.history ?? [],
     history_players: history_players.map((h) => aged(h.flag === "inactive" ? { ...h, out_tag: tag(h, h.week) } : h)),
+    history_groups: s.history_groups ?? [],
+    results: s.results ?? [],
     dead_charges: s.dead_charges ?? [],
     contracts: s.contracts ?? [],
     freshness: s.freshness ?? null,
@@ -296,11 +298,11 @@ export function inactivesLine(s: Snapshot, g: Game): string | null {
   return `Inactives due ${inactivesDue(g.gametime)}. Until then the injury report decides.`;
 }
 
-/** A game as a card shows it: plain data, with the money edge from today's rosters. */
+/** A game as a card shows it: plain data, with the money edge from that week's rosters (today's for a game ahead). */
 export function cardGame(s: Snapshot, g: Game): CardGame {
   const nick = (abbr: string) => s.teams.find((t) => t.team === abbr)?.nick ?? abbr;
   const final = g.away_score !== null && g.home_score !== null;
-  const [edge] = biggestEdges(gameEdges(s, g.away_team, g.home_team));
+  const [edge] = biggestEdges(gameEdges(s, g.away_team, g.home_team, "starters", g.week));
   const side = (abbr: string, score: number | null): CardSide => ({ abbr, score });
   return {
     id: g.game_id,

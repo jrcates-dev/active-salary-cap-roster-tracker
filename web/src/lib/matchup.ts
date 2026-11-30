@@ -1,6 +1,6 @@
 import { playerSlice } from "./availability";
 import { ordinal } from "./format";
-import type { Snapshot } from "./types";
+import type { HistoryGroup, Snapshot } from "./types";
 
 /**
  * Position-group matchups: each offensive group set against the defensive groups it
@@ -156,8 +156,54 @@ export function starterMoney(s: Snapshot, team: string, codes: string[]): GroupM
   return m;
 }
 
-/** A side's money in the given mode. */
-export function sideMoney(s: Snapshot, team: string, codes: string[], mode: MatchupMode): GroupMoney {
+const groupsCache = new WeakMap<Snapshot, Map<number, Map<string, HistoryGroup>>>();
+
+/** Earlier weeks' group money, by week, then by "team:group". */
+function weekGroups(s: Snapshot): Map<number, Map<string, HistoryGroup>> {
+  let byWeek = groupsCache.get(s);
+  if (byWeek) return byWeek;
+  byWeek = new Map();
+  for (const r of s.history_groups) {
+    let rows = byWeek.get(r.week);
+    if (!rows) byWeek.set(r.week, (rows = new Map()));
+    rows.set(`${r.team}:${r.group}`, r);
+  }
+  groupsCache.set(s, byWeek);
+  return byWeek;
+}
+
+/**
+ * The week a game's money comes from: its own week once that week is past and the
+ * snapshot keeps it, so a week-9 game is judged on week-9 starters and statuses.
+ * The current week and any week ahead use the current rosters.
+ */
+export function moneyWeek(s: Snapshot, week?: number): number {
+  if (week === undefined || week >= s.week) return s.week;
+  return weekGroups(s).has(week) ? week : s.week;
+}
+
+/**
+ * An earlier week's money for a group set. Only the measures the comparison reads are
+ * kept for an earlier week (`field` and `total`); the status breakdown is the current
+ * week's alone.
+ */
+function pastMoney(s: Snapshot, week: number, team: string, codes: string[], mode: MatchupMode): GroupMoney {
+  const m: GroupMoney = { total: 0, active: 0, questionable: 0, out: 0, reserve: 0, year: 0, unknown: 0, field: 0 };
+  const rows = weekGroups(s).get(week);
+  for (const code of codes) {
+    const r = rows?.get(`${team}:${code}`);
+    if (!r) continue;
+    m.field += mode === "starters" ? r.starters : r.field;
+    m.total += r.total;
+  }
+  m.active = m.field;
+  return m;
+}
+
+/** A side's money in the given mode, for a game's week (the current week when left out). */
+export function sideMoney(s: Snapshot, team: string, codes: string[], mode: MatchupMode, week?: number): GroupMoney {
+  const w = moneyWeek(s, week);
+  if (w !== s.week) return pastMoney(s, w, team, codes, mode);
   return mode === "starters" ? starterMoney(s, team, codes) : groupMoney(s, team, codes);
 }
 
@@ -168,13 +214,14 @@ export function valueOf(m: GroupMoney, mode: MatchupMode): number {
 const rankCache = new WeakMap<Snapshot, Map<string, Record<string, number>>>();
 
 /** Rank (1 = most) of each team's money in a group set, across the league. */
-export function leagueRanks(s: Snapshot, codes: string[], mode: MatchupMode): Record<string, number> {
-  const key = `${mode}:${codes.join("+")}`;
+export function leagueRanks(s: Snapshot, codes: string[], mode: MatchupMode, week?: number): Record<string, number> {
+  const w = moneyWeek(s, week);
+  const key = `${w}:${mode}:${codes.join("+")}`;
   let cache = rankCache.get(s);
   if (!cache) rankCache.set(s, (cache = new Map()));
   const hit = cache.get(key);
   if (hit) return hit;
-  const vals = s.teams.map((t) => ({ team: t.team, v: valueOf(sideMoney(s, t.team, codes, mode), mode) }));
+  const vals = s.teams.map((t) => ({ team: t.team, v: valueOf(sideMoney(s, t.team, codes, mode, w), mode) }));
   vals.sort((a, b) => b.v - a.v);
   const out = Object.fromEntries(vals.map((x, i) => [x.team, i + 1]));
   cache.set(key, out);
@@ -188,13 +235,14 @@ const avgCache = new WeakMap<Snapshot, Map<string, number>>();
  * its own group's average, so a cheap position (running backs) and a dear one
  * (linebackers) meet on the same footing: 1.4x average vs 0.7x average.
  */
-export function leagueAverage(s: Snapshot, codes: string[], mode: MatchupMode): number {
-  const key = `${mode}:${codes.join("+")}`;
+export function leagueAverage(s: Snapshot, codes: string[], mode: MatchupMode, week?: number): number {
+  const w = moneyWeek(s, week);
+  const key = `${w}:${mode}:${codes.join("+")}`;
   let cache = avgCache.get(s);
   if (!cache) avgCache.set(s, (cache = new Map()));
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
-  const vals = s.teams.map((t) => valueOf(sideMoney(s, t.team, codes, mode), mode));
+  const vals = s.teams.map((t) => valueOf(sideMoney(s, t.team, codes, mode, w), mode));
   const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
   cache.set(key, avg);
   return avg;
@@ -223,22 +271,25 @@ export interface Edge {
   favors: "off" | "def";
 }
 
-/** Both halves of a game: away offense vs home defense, then home offense vs away defense. */
-export function gameEdges(s: Snapshot, away: string, home: string, mode: MatchupMode = "starters"): Edge[] {
+/**
+ * Both halves of a game: away offense vs home defense, then home offense vs away
+ * defense. Pass the game's week to judge an earlier game on that week's money.
+ */
+export function gameEdges(s: Snapshot, away: string, home: string, mode: MatchupMode = "starters", week?: number): Edge[] {
   const out: Edge[] = [];
   for (const [offTeam, defTeam] of [
     [away, home],
     [home, away],
   ]) {
     for (const pair of PAIRS) {
-      const off = sideMoney(s, offTeam, pair.off, mode);
-      const def = sideMoney(s, defTeam, pair.def, mode);
-      const offIndex = indexOf(valueOf(off, mode), leagueAverage(s, pair.off, mode));
-      const defIndex = indexOf(valueOf(def, mode), leagueAverage(s, pair.def, mode));
+      const off = sideMoney(s, offTeam, pair.off, mode, week);
+      const def = sideMoney(s, defTeam, pair.def, mode, week);
+      const offIndex = indexOf(valueOf(off, mode), leagueAverage(s, pair.off, mode, week));
+      const defIndex = indexOf(valueOf(def, mode), leagueAverage(s, pair.def, mode, week));
       const hi = Math.max(offIndex, defIndex);
       const lo = Math.max(Math.min(offIndex, defIndex), 0.01);
-      const offRank = leagueRanks(s, pair.off, mode)[offTeam];
-      const defRank = leagueRanks(s, pair.def, mode)[defTeam];
+      const offRank = leagueRanks(s, pair.off, mode, week)[offTeam];
+      const defRank = leagueRanks(s, pair.def, mode, week)[defTeam];
       out.push({
         pair,
         offTeam,

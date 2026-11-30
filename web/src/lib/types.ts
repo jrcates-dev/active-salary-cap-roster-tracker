@@ -374,6 +374,38 @@ export interface ContractRecord {
   history: CareerContract[];
 }
 
+/** One team's money in one position group in an earlier week, in each matchup view. */
+export interface HistoryGroup {
+  week: number;
+  team: string;
+  group: string;
+  /** The depth chart's starters on the field. */
+  starters: number;
+  /** Everyone on the field: active plus questionable. */
+  field: number;
+  /** Everyone but the practice squad. */
+  total: number;
+}
+
+/** One offense in one finished game, from nflverse's weekly team stats. */
+export interface TeamResult {
+  game_id: string;
+  week: number;
+  team: string;
+  opp: string;
+  /** Pass attempts plus sacks. */
+  dropbacks: number;
+  sacks: number;
+  /** Hits on this offense's passers by the defense. */
+  qb_hits: number;
+  carries: number;
+  rush_yards: number;
+  targets: number;
+  rec_yards: number;
+  /** Expected points added on passing plays, summed. */
+  pass_epa: number;
+}
+
 export interface Snapshot {
   season: number;
   week: number;
@@ -389,6 +421,10 @@ export interface Snapshot {
   history: HistoryRow[];
   /** Who was out or questionable in each earlier week. Older snapshots lack it. */
   history_players: HistoryPlayer[];
+  /** Earlier weeks' money per team and position group, for those games' edges. Older snapshots lack it. */
+  history_groups: HistoryGroup[];
+  /** What each offense did in each finished game. Older snapshots lack it. */
+  results: TeamResult[];
   /** Each team's dead money, charge by charge. Older snapshots lack it. */
   dead_charges: DeadCharge[];
   /** Every counted player's contract, for the contract view. Older snapshots lack it. */

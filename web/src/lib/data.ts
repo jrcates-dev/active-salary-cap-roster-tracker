@@ -4,6 +4,7 @@ import { teamVars } from "@/design/tokens";
 import { biggestEdges, edgeShort, gameEdges } from "./matchup";
 import type { CardGame, CardSide, CardTeams, WeekSlate } from "./schedule";
 import { outTag } from "./availability";
+import { INACTIVES_LEAD_MS, kickoffAt } from "./clock";
 import { ageOn, etTimeLabel, exactAge } from "./format";
 import type { Game, HistoryPlayer, HistoryRow, Player, RollupRow, Snapshot, Team, TeamSummary } from "./types";
 
@@ -281,21 +282,25 @@ function inactivesDue(gametime: string): string {
  * minutes before kickoff, then in for one team or both (from ESPN's game rosters, so
  * unofficial until the game is played). Null once the game is final or for another week.
  */
-export function inactivesLine(s: Snapshot, g: Game): string | null {
+export type InactivesStatus = { text: string } | { due: string; dueAt: number; kickoff: number };
+
+export function inactivesLine(s: Snapshot, g: Game): InactivesStatus | null {
   const final = g.away_score !== null && g.home_score !== null;
   if (final || g.week !== s.week) return null;
   const entry = s.gameday?.games.find((x) => x.game_id === g.game_id);
   const sides = [g.away_team, g.home_team];
   const posted = entry ? sides.filter((t) => entry.posted[t]) : [];
   if (entry && posted.length === 2) {
-    return `Inactives in as of ${etTimeLabel(entry.fetched_at)} (unofficial, via ESPN)`;
+    return { text: `Inactives in as of ${etTimeLabel(entry.fetched_at)} (unofficial, via ESPN)` };
   }
   if (entry && posted.length === 1) {
     const waiting = sides.find((t) => !entry.posted[t]);
-    return `${posted[0]} inactives in, ${waiting} not yet, as of ${etTimeLabel(entry.fetched_at)} (unofficial, via ESPN)`;
+    return { text: `${posted[0]} inactives in, ${waiting} not yet, as of ${etTimeLabel(entry.fetched_at)} (unofficial, via ESPN)` };
   }
-  if (!g.gametime) return null;
-  return `Inactives due ${inactivesDue(g.gametime)}. Until then the injury report decides.`;
+  const kickoff = kickoffAt(g.gameday, g.gametime);
+  if (!g.gametime || kickoff === null) return null;
+  // The page says "due" until the deadline passes in the reader's browser (InactivesDue).
+  return { due: inactivesDue(g.gametime), dueAt: kickoff - INACTIVES_LEAD_MS, kickoff };
 }
 
 /** A game as a card shows it: plain data, with the money edge from that week's rosters (today's for a game ahead). */
@@ -308,6 +313,7 @@ export function cardGame(s: Snapshot, g: Game): CardGame {
     id: g.game_id,
     href: matchupHref(g),
     when: final ? "Final" : kickoffLabel(g),
+    kickoff: kickoffAt(g.gameday, g.gametime),
     final,
     away: side(g.away_team, g.away_score),
     home: side(g.home_team, g.home_score),

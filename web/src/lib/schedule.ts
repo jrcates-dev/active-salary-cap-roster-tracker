@@ -17,6 +17,8 @@ export interface CardGame {
   href: string;
   /** "Final" or the kickoff, e.g. "Sun Nov 15 · 1:00 PM ET". */
   when: string;
+  /** Kickoff as a moment (ms), so the card can say "In progress" between builds. */
+  kickoff: number | null;
   final: boolean;
   away: CardSide;
   home: CardSide;

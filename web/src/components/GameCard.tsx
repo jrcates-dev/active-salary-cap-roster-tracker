@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CardGame, CardSide, CardTeams } from "@/lib/schedule";
+import { GameWhen } from "./GameWhen";
 import { Logo } from "./Logo";
 
 /** One game: both teams with their logos, kickoff or final score, and the biggest money edge. */
@@ -29,7 +30,9 @@ export function GameCard({ game: g, teams }: { game: CardGame; teams: CardTeams 
       href={g.href}
       className="card block px-4 py-3 transition-[border-color,transform,box-shadow] duration-(--dur-2) ease-(--ease) hover:-translate-y-px hover:border-line-2 hover:shadow-[0_6px_16px_-10px_rgb(17_24_39/0.35)]"
     >
-      <p className="eyebrow mb-2 !text-[12px]">{g.when}</p>
+      <p className="eyebrow mb-2 !text-[12px]">
+        <GameWhen final={g.final} label={g.when} kickoff={g.kickoff} />
+      </p>
       <div className="space-y-1.5">
         {side(g.away)}
         {side(g.home)}

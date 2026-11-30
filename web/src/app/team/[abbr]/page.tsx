@@ -16,6 +16,8 @@ import { Treemap } from "@/components/team/Treemap";
 import { Hero, SectionHead, WRAP } from "@/components/ui";
 import { teamVars, UNITS } from "@/design/tokens";
 import { outOf, slicesOf } from "@/lib/availability";
+import { GameWhen } from "@/components/GameWhen";
+import { kickoffAt } from "@/lib/clock";
 import { getSnapshot, groupLeagueStats, kickoffLabel, leagueHistoryAverage, matchupHref, teamGame, teamView } from "@/lib/data";
 import { dayLabel, money, pct } from "@/lib/format";
 import { deadHref, rosterHref, statusHrefs } from "@/lib/rosterLink";
@@ -248,7 +250,8 @@ function Games({ s, abbr }: { s: Snapshot; abbr: string }) {
       {upcoming && (
         <Link href={matchupHref(upcoming)} className="card px-3.5 py-2 transition-colors duration-(--dur-1) hover:border-line-2">
           <p className="num text-[11px] text-ink-3">
-            Week {upcoming.week} · {upcoming.played ? "Final" : kickoffLabel(upcoming)}
+            Week {upcoming.week} ·{" "}
+            <GameWhen final={upcoming.played} label={kickoffLabel(upcoming)} kickoff={kickoffAt(upcoming.gameday, upcoming.gametime)} />
           </p>
           {/* On a phone the link text drops to its own line rather than cut the team short. */}
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">

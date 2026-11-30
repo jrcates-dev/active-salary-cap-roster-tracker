@@ -1,3 +1,4 @@
+import { playerSlice } from "./availability";
 import { ordinal } from "./format";
 import type { Snapshot } from "./types";
 
@@ -60,7 +61,13 @@ export const PAIRS: Pair[] = [
   },
 ];
 
-export type MatchupMode = "field" | "full";
+/**
+ * What a matchup compares: the depth chart's starters who are on the field (the
+ * default), every dollar on the field, or the group's full investment.
+ */
+export type MatchupMode = "starters" | "field" | "full";
+export const MATCHUP_MODES: MatchupMode[] = ["starters", "field", "full"];
+export const isMatchupMode = (v: unknown): v is MatchupMode => MATCHUP_MODES.includes(v as MatchupMode);
 
 export interface GroupMoney {
   /** Every dollar in the group except the practice squad, which never suits up for the matchup. */
@@ -103,8 +110,40 @@ export function groupMoney(s: Snapshot, team: string, codes: string[]): GroupMon
   return m;
 }
 
+/**
+ * The same money for the depth chart's starters only (the 11 on offense, the base
+ * defense plus the nickel back, K, P, LS). A starter who is out keeps his role on the
+ * depth chart, so his money shows as out here rather than passing to his backup.
+ */
+export function starterMoney(s: Snapshot, team: string, codes: string[]): GroupMoney {
+  const m: GroupMoney = { total: 0, active: 0, questionable: 0, out: 0, reserve: 0, year: 0, unknown: 0, field: 0 };
+  for (const p of s.players) {
+    if (p.team !== team || !p.starter || !p.group || !codes.includes(p.group)) continue;
+    const k = playerSlice(p);
+    if (k === "unknown") {
+      m.unknown += p.cap;
+      continue;
+    }
+    m.total += p.cap;
+    if (k === "active") m.active += p.cap;
+    else if (k === "questionable") m.questionable += p.cap;
+    else if (k === "year") m.year += p.cap;
+    else {
+      m.out += p.cap;
+      if (p.roster_status === "RES" || p.roster_status === "PUP" || p.roster_status === "NFI") m.reserve += p.cap;
+    }
+  }
+  m.field = m.active + m.questionable;
+  return m;
+}
+
+/** A side's money in the given mode. */
+export function sideMoney(s: Snapshot, team: string, codes: string[], mode: MatchupMode): GroupMoney {
+  return mode === "starters" ? starterMoney(s, team, codes) : groupMoney(s, team, codes);
+}
+
 export function valueOf(m: GroupMoney, mode: MatchupMode): number {
-  return mode === "field" ? m.field : m.total;
+  return mode === "full" ? m.total : m.field;
 }
 
 const rankCache = new WeakMap<Snapshot, Map<string, Record<string, number>>>();
@@ -116,11 +155,35 @@ export function leagueRanks(s: Snapshot, codes: string[], mode: MatchupMode): Re
   if (!cache) rankCache.set(s, (cache = new Map()));
   const hit = cache.get(key);
   if (hit) return hit;
-  const vals = s.teams.map((t) => ({ team: t.team, v: valueOf(groupMoney(s, t.team, codes), mode) }));
+  const vals = s.teams.map((t) => ({ team: t.team, v: valueOf(sideMoney(s, t.team, codes, mode), mode) }));
   vals.sort((a, b) => b.v - a.v);
   const out = Object.fromEntries(vals.map((x, i) => [x.team, i + 1]));
   cache.set(key, out);
   return out;
+}
+
+const avgCache = new WeakMap<Snapshot, Map<string, number>>();
+
+/**
+ * The league average for a group set in a mode. Each side of a matchup is read against
+ * its own group's average, so a cheap position (running backs) and a dear one
+ * (linebackers) meet on the same footing: 1.4x average vs 0.7x average.
+ */
+export function leagueAverage(s: Snapshot, codes: string[], mode: MatchupMode): number {
+  const key = `${mode}:${codes.join("+")}`;
+  let cache = avgCache.get(s);
+  if (!cache) avgCache.set(s, (cache = new Map()));
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const vals = s.teams.map((t) => valueOf(sideMoney(s, t.team, codes, mode), mode));
+  const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+  cache.set(key, avg);
+  return avg;
+}
+
+/** Money as a multiple of the league average for its group set (1 = average). */
+export function indexOf(value: number, avg: number): number {
+  return avg > 0 ? value / avg : 0;
 }
 
 export interface Edge {
@@ -129,7 +192,10 @@ export interface Edge {
   defTeam: string;
   off: GroupMoney;
   def: GroupMoney;
-  /** Larger side over smaller side, at least 1. */
+  /** Each side against its own group's league average (1 = average). */
+  offIndex: number;
+  defIndex: number;
+  /** The larger index over the smaller, at least 1. */
   ratio: number;
   /** League rank (1 = most money) of each side's group set, same measure. */
   offRank: number;
@@ -139,19 +205,19 @@ export interface Edge {
 }
 
 /** Both halves of a game: away offense vs home defense, then home offense vs away defense. */
-export function gameEdges(s: Snapshot, away: string, home: string, mode: MatchupMode = "field"): Edge[] {
+export function gameEdges(s: Snapshot, away: string, home: string, mode: MatchupMode = "starters"): Edge[] {
   const out: Edge[] = [];
   for (const [offTeam, defTeam] of [
     [away, home],
     [home, away],
   ]) {
     for (const pair of PAIRS) {
-      const off = groupMoney(s, offTeam, pair.off);
-      const def = groupMoney(s, defTeam, pair.def);
-      const a = valueOf(off, mode);
-      const b = valueOf(def, mode);
-      const hi = Math.max(a, b);
-      const lo = Math.max(Math.min(a, b), 1);
+      const off = sideMoney(s, offTeam, pair.off, mode);
+      const def = sideMoney(s, defTeam, pair.def, mode);
+      const offIndex = indexOf(valueOf(off, mode), leagueAverage(s, pair.off, mode));
+      const defIndex = indexOf(valueOf(def, mode), leagueAverage(s, pair.def, mode));
+      const hi = Math.max(offIndex, defIndex);
+      const lo = Math.max(Math.min(offIndex, defIndex), 0.01);
       const offRank = leagueRanks(s, pair.off, mode)[offTeam];
       const defRank = leagueRanks(s, pair.def, mode)[defTeam];
       out.push({
@@ -160,6 +226,8 @@ export function gameEdges(s: Snapshot, away: string, home: string, mode: Matchup
         defTeam,
         off,
         def,
+        offIndex,
+        defIndex,
         ratio: hi / lo,
         offRank,
         defRank,
@@ -193,11 +261,13 @@ export function edgeSides(e: Edge) {
         winShort: e.pair.offShort,
         winRank: e.offRank,
         winMoney: e.off,
+        winIndex: e.offIndex,
         lose: e.defTeam,
         loseLabel: e.pair.defLabel,
         loseShort: e.pair.defShort,
         loseRank: e.defRank,
         loseMoney: e.def,
+        loseIndex: e.defIndex,
       }
     : {
         win: e.defTeam,
@@ -205,11 +275,13 @@ export function edgeSides(e: Edge) {
         winShort: e.pair.defShort,
         winRank: e.defRank,
         winMoney: e.def,
+        winIndex: e.defIndex,
         lose: e.offTeam,
         loseLabel: e.pair.offLabel,
         loseShort: e.pair.offShort,
         loseRank: e.offRank,
         loseMoney: e.off,
+        loseIndex: e.offIndex,
       };
 }
 
@@ -223,4 +295,9 @@ export function edgeShort(e: Edge, nick: (team: string) => string): string {
 export function edgeText(e: Edge, nick: (team: string) => string): string {
   const x = edgeSides(e);
   return `${nick(x.win)} ${x.winLabel} (${ordinal(x.winRank)}) vs ${nick(x.lose)} ${x.loseLabel} (${ordinal(x.loseRank)})`;
+}
+
+/** "1.4×", for a group's money against its league average. */
+export function indexLabel(index: number): string {
+  return `${index.toFixed(1)}×`;
 }

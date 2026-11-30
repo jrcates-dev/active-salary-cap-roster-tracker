@@ -5,7 +5,7 @@ import { useViewState } from "@/lib/viewState";
 import { money, ordinal } from "@/lib/format";
 import { reserveLine } from "@/lib/availability";
 import { statusHrefs, type RosterStatus } from "@/lib/rosterLink";
-import type { GroupMoney, MatchupMode } from "@/lib/matchup";
+import { indexLabel, isMatchupMode, type GroupMoney, type MatchupMode } from "@/lib/matchup";
 import { SEGMENT_LINK, sliceClass, Swatch, type SliceKey } from "../Availability";
 import { ChartLink } from "../ChartLink";
 import { Logo } from "../Logo";
@@ -20,9 +20,15 @@ export interface MatchupRow {
   /** Position-group codes on each side, for links to those players. */
   offGroups: string[];
   defGroups: string[];
-  off: GroupMoney;
-  def: GroupMoney;
-  ranks: Record<MatchupMode, { off: number; def: number }>;
+  /** Each side's money, league rank and multiple of the league average, per mode. */
+  modes: Record<MatchupMode, { off: SideFigures; def: SideFigures }>;
+}
+
+export interface SideFigures {
+  money: GroupMoney;
+  rank: number;
+  /** Money against the league average for its group set (1 = average). */
+  index: number;
 }
 
 export interface MatchupSide {
@@ -48,17 +54,19 @@ const SLICES: { k: SliceKey; f: keyof GroupMoney; label: string }[] = [
 
 /**
  * Mirrored bars: the offense's group runs left from the spine, the defense it faces
- * runs right, one shared scale for the whole game. The ratio badge sits between
- * them and points at the side with more money; it turns accent at 1.5x. Every
+ * runs right, one shared scale for the whole game. Each side is also read against its
+ * own group's league average, so a cheap position and a dear one meet on the same
+ * footing; the badge between them is the larger of those multiples over the smaller,
+ * points at that side, and turns accent at 1.5x. Every
  * segment wears its own team's color, and the status reads from its pattern
  * (solid active, dotted questionable, striped out, hollow out for season), so money out stays
  * visible and a reader sees what an injury took away. Each segment links to the team's roster filtered to the
  * groups and that status.
  */
 export function MatchupChart({ halves }: { halves: MatchupHalf[] }) {
-  const [mode, setMode] = useViewState<MatchupMode>("matchup-mode", "field", (v) => v === "field" || v === "full");
-  const scale = Math.max(1, ...halves.flatMap((h) => h.rows.flatMap((r) => [r.off.total, r.def.total])));
-  const v = (m: GroupMoney) => (mode === "field" ? m.field : m.total);
+  const [mode, setMode] = useViewState<MatchupMode>("matchup-mode", "starters", isMatchupMode);
+  const scale = Math.max(1, ...halves.flatMap((h) => h.rows.flatMap((r) => [r.modes.full.off.money.total, r.modes.full.def.money.total])));
+  const v = (m: GroupMoney) => (mode === "full" ? m.total : m.field);
   return (
     <div className="space-y-10">
       <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink pt-2.5">
@@ -68,7 +76,8 @@ export function MatchupChart({ halves }: { halves: MatchupHalf[] }) {
           value={mode}
           onChange={setMode}
           options={[
-            { value: "field", label: "On the field", title: "Active plus questionable money" },
+            { value: "starters", label: "Starters", title: "The depth chart's starters, active plus questionable" },
+            { value: "field", label: "On the field", title: "Active plus questionable money, backups included" },
             { value: "full", label: "Full investment", title: "Every dollar in the group, healthy or not, practice squad aside" },
           ]}
         />
@@ -105,21 +114,23 @@ export function MatchupChart({ halves }: { halves: MatchupHalf[] }) {
           </div>
           <div className="space-y-5">
             {h.rows.map((r) => {
-              const a = v(r.off);
-              const b = v(r.def);
-              const hi = Math.max(a, b);
-              const lo = Math.max(Math.min(a, b), 1);
+              const { off, def } = r.modes[mode];
+              const a = v(off.money);
+              const b = v(def.money);
+              const hi = Math.max(off.index, def.index);
+              const lo = Math.max(Math.min(off.index, def.index), 0.01);
               const ratio = hi / lo;
-              const offWins = a >= b;
+              const offWins = off.index >= def.index;
               const strong = ratio >= 1.5;
               const even = ratio < 1.05;
               const badge = even ? "Even" : `${ratio.toFixed(1)}×`;
+              const against = `${cap(r.offLabel)} ${indexLabel(off.index)} the league average, ${r.defLabel} ${indexLabel(def.index)}`;
               return (
                 <div key={r.key}>
                   <p className="eyebrow mb-1.5 text-center">{r.label}</p>
                   <div className="grid grid-cols-[minmax(0,1fr)_3.25rem_minmax(0,1fr)] items-center gap-2">
                     <Bar
-                      money={r.off}
+                      money={off.money}
                       vars={h.offTeam.vars}
                       scale={scale}
                       dir="left"
@@ -130,14 +141,18 @@ export function MatchupChart({ halves }: { halves: MatchupHalf[] }) {
                       className={`num flex h-6 items-center justify-center gap-0.5 rounded-sm text-xs font-semibold ${
                         strong ? "bg-accent text-accent-ink" : even ? "bg-surface-2 text-ink-3" : "bg-surface-2 text-ink"
                       }`}
-                      title={even ? "Within 5%" : `${offWins ? h.offTeam.nick : h.defTeam.nick} have ${badge} the money`}
+                      title={
+                        even
+                          ? `Even against the league average. ${against}.`
+                          : `${offWins ? h.offTeam.nick : h.defTeam.nick} ${badge} stronger against the league average. ${against}.`
+                      }
                     >
                       {!even && offWins && <Caret dir="left" />}
                       {badge}
                       {!even && !offWins && <Caret dir="right" />}
                     </span>
                     <Bar
-                      money={r.def}
+                      money={def.money}
                       vars={h.defTeam.vars}
                       scale={scale}
                       dir="right"
@@ -148,11 +163,11 @@ export function MatchupChart({ halves }: { halves: MatchupHalf[] }) {
                   <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_3.25rem_minmax(0,1fr)] gap-2 text-xs text-ink-3">
                     <p className="num truncate text-right">
                       <span className="hidden sm:inline">{cap(r.offLabel)} · </span>
-                      <span className="font-medium text-ink">{money(a)}</span> · {ordinal(r.ranks[mode].off)}
+                      <span className="font-medium text-ink">{money(a)}</span> · {indexLabel(off.index)} avg · {ordinal(off.rank)}
                     </p>
                     <span />
                     <p className="num truncate">
-                      {ordinal(r.ranks[mode].def)} · <span className="font-medium text-ink">{money(b)}</span>
+                      {ordinal(def.rank)} · {indexLabel(def.index)} avg · <span className="font-medium text-ink">{money(b)}</span>
                       <span className="hidden sm:inline"> · {cap(r.defLabel)}</span>
                     </p>
                   </div>

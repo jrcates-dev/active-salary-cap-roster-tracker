@@ -1,6 +1,6 @@
-"""Temporary probe: can the runner read archived OverTheCap team pages from the Wayback Machine?"""
+"""Temporary probe: the structure of archived OverTheCap team pages."""
 
-import json
+import re
 import time
 import urllib.request
 
@@ -11,7 +11,7 @@ UA = "Mozilla/5.0 (compatible; nfl-cap-tracker probe)"
 
 def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=90) as r:
+    with urllib.request.urlopen(req, timeout=120) as r:
         return r.status, r.read()
 
 
@@ -19,49 +19,39 @@ def text(el):
     return " ".join(el.text_content().split())
 
 
-for page, who in [
-    ("overthecap.com/salary-cap/san-francisco-49ers", "Aiyuk"),
-    ("overthecap.com/salary-cap/new-orleans-saints", "Reid"),
-    ("overthecap.com/player/brandon-aiyuk/8765/", "Aiyuk"),
-    ("overthecap.com/salary-cap/atlanta-falcons", "Neuzil"),
+for ts, page, who in [
+    ("20261102144400", "overthecap.com/salary-cap/san-francisco-49ers", "Aiyuk"),
+    ("20261020124913", "overthecap.com/salary-cap/new-orleans-saints", "Reid"),
 ]:
     print("=" * 80)
-    cdx = (
-        "https://web.archive.org/cdx/search/cdx?url=" + page + "&from=20260301&to=20261130"
-        "&output=json&filter=statuscode:200&collapse=timestamp:8"
-    )
-    try:
-        st, body = get(cdx)
-        rows = json.loads(body or b"[]")
-        print("CDX", page, st, len(rows) - 1 if rows else 0)
-        for r in rows[1:]:
-            print("  ", r[1], r[4], r[2])
-    except Exception as exc:  # noqa: BLE001
-        print("CDX ERROR", page, repr(exc))
-        continue
-    snaps = [r[1] for r in rows[1:] if r[1] < "20261110"]
-    if not snaps:
-        continue
-    ts = snaps[-1]
     url = f"https://web.archive.org/web/{ts}id_/https://{page}"
     try:
         st, body = get(url)
-        print("SNAP", url, st, len(body))
-        doc = html.fromstring(body)
-        div = doc.xpath("//div[@id='y2026']")
-        print("  y2026 div:", bool(div))
-        for t in doc.xpath("//div[@id='y2026']//table"):
-            prev = t.xpath("preceding::*[self::h4 or self::h5][1]")
-            print("  TABLE", t.get("class"), repr(text(prev[0])) if prev else None, len(t.xpath(".//tr")))
-            for r in t.xpath(".//tr"):
-                cells = [text(c) for c in r.xpath("./td|./th")]
-                if cells and who in cells[0]:
-                    print("    HIT", cells[:12], r.xpath(".//a/@href"))
-        for t in doc.xpath("//table[contains(@class,'salary-cap-history')]"):
-            for r in t.xpath(".//tr"):
-                cells = [text(c) for c in r.xpath("./td|./th")]
-                if cells and cells[0] in ("2026", "Year"):
-                    print("    SEASON", cells)
     except Exception as exc:  # noqa: BLE001
-        print("SNAP ERROR", url, repr(exc))
-    time.sleep(3)
+        print("ERROR", url, repr(exc))
+        continue
+    print("SNAP", url, st, len(body))
+    print("HEAD BYTES", body[:600])
+    doc = html.fromstring(body)
+    print("TITLE", [text(t) for t in doc.xpath("//title")])
+    print("IDS", [e.get("id") for e in doc.xpath("//*[@id]")][:80])
+    for h in doc.xpath("//h1|//h2|//h3|//h4|//h5")[:40]:
+        anc = h.xpath("ancestor::*[@id][1]")
+        print("HEAD", h.tag, repr(text(h))[:100], "in#", anc[0].get("id") if anc else None)
+    for t in doc.xpath("//table"):
+        anc = t.xpath("ancestor::*[@id][1]")
+        rows = t.xpath(".//tr")
+        print("TABLE", t.get("class"), "in#", anc[0].get("id") if anc else None, len(rows))
+        for r in rows[:3]:
+            print("   ", [text(c)[:25] for c in r.xpath("./th|./td")][:16])
+        for r in rows:
+            cells = [text(c) for c in r.xpath("./td|./th")]
+            if cells and who in cells[0]:
+                print("    HIT", cells[:16], r.xpath(".//a/@href"))
+    s = body.decode("utf-8", "replace")
+    for m in re.finditer(who, s):
+        print("CTX", repr(s[max(0, m.start() - 300) : m.start() + 300]))
+        break
+    for m in re.finditer(r"(ajax|admin-ajax|\.json|fetch\(|wp-json)[^\"']{0,120}", s):
+        print("JS", m.group(0)[:160])
+    time.sleep(5)

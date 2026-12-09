@@ -1,3 +1,4 @@
 team,allowance,note
 # Understood gaps, disclosed on the methodology page. A listed team passes within its own
 # allowance instead of the 1% tolerance; the gate still fails if the gap grows past it.
+LAC,0.02,"About $2.9M under OverTheCap (Dec 8): Daiyan Henley's new contract is still not in the free contracts file, so he counts at the minimum ($1.1M against OverTheCap's $3.9M)"
